@@ -18,6 +18,7 @@ import queue
 import threading
 from typing import Callable, Optional
 
+from core import release_notes as RN
 from core import updater as U
 from ui import platform_win
 from ui.dialogs.content import ContentDialog
@@ -132,7 +133,11 @@ class UpdateController:
     # ------------------------------------------------------------------ dialog 32 + download
     def show(self, rel: U.Release):
         self.release = rel
-        self.dialog = UpdateDialog(self.app, rel.version, self._download, self._later, self._cancel_download)
+        app = self.app
+        # remark 124: what changed (UI language) and the release page; unreadable notes → only the link
+        self.dialog = UpdateDialog(app, rel.version, self._download, self._later, self._cancel_download,
+                                   current=app.VERSION_STR, notes=RN.changes(rel.notes, app.i18n.lang),
+                                   page_url=rel.page, on_link=app.open_url)
         return self.dialog
 
     def _later(self):

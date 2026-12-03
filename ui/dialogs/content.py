@@ -68,7 +68,8 @@ class _Body(Box):
         for line in d.lines:
             x = 0.0
             for text, weight in line:
-                self.text(x, y + 10.15, text, 14, weight)
+                # remark 124: a «muted» run is regular text in the muted colour («(у вас 1.0.1)»)
+                self.text(x, y + 10.15, text, 14, weight, color="muted" if weight == "muted" else "text")
                 x += text_width(text, 14, weight)
             y += 20.3
         if d.field_label:
@@ -92,6 +93,8 @@ class _Body(Box):
 
 
 class ContentDialog(Popup):
+    body_cls = _Body              # remark 124: dialog 32 draws more under the text
+
     def __init__(self, app, title: str, body, buttons: Sequence[Tuple[str, str, Optional[Callable]]],
                  width: float = 420, field: Optional[dict] = None, on_close=None,
                  check: Optional[str] = None, rows: Optional[Sequence[Tuple[str, str]]] = None,
@@ -158,7 +161,7 @@ class ContentDialog(Popup):
         for wd in self.widgets:
             wd.destroy()
         self.widgets.clear()
-        body = _Body(self.root, self)
+        body = self.body_cls(self.root, self)
         body.geom(x + 25, y + 25, w - 50, body_h - 44)
         body.lift()
         self.widgets.append(body)

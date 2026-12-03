@@ -336,7 +336,12 @@ class ScrollArea(tk.Frame):
     def bind_wheel(self):
         if self not in ScrollArea._areas:
             ScrollArea._areas.append(self)
-        root = self._tk_root()
+        ScrollArea.ensure_dispatch(self._tk_root())
+
+    @classmethod
+    def ensure_dispatch(cls, root):
+        """Bind the one global wheel dispatcher on ``root`` (once).  Widgets with a ``wheel_handler(delta)``
+        (the photo strip, the notes of dialog 32) get the wheel when the pointer is over them."""
         key = str(root)
         if key in ScrollArea._global_bound:
             return

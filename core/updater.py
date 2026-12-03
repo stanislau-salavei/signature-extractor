@@ -26,7 +26,7 @@ from typing import Callable, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
-from core.version import API_LATEST  # noqa: E402  remark 118 (A13): the repository is written in core/version.py
+from core.version import API_LATEST, REPO_URL  # noqa: E402  remark 118 (A13): the repository is written in core/version.py
 
 API_ENV = "SE_UPDATE_API"         # stage 6 (D7): «…/repos/<owner>/<test-repo>/releases/latest» for testing updates
 
@@ -118,6 +118,12 @@ class Release:
     installer_name: Optional[str]
     sha_url: Optional[str]
     notes: str = ""
+    page_url: str = ""                # remark 124: the release page («Все изменения на GitHub»)
+
+    @property
+    def page(self) -> str:
+        """``html_url`` from the API; without it the tag page of the main repository."""
+        return self.page_url or f"{REPO_URL}/releases/tag/v{self.version}"
 
 
 @dataclass
@@ -148,7 +154,10 @@ def parse_release(data: dict) -> Release:
             inst = (name, url)
         elif name.lower() == (want + ".sha256").lower():
             sha = url
-    return Release(ver, inst[1] if inst else None, inst[0] if inst else None, sha, str(data.get("body") or ""))
+    page = str(data.get("html_url") or "").strip()
+    if not page.startswith("https://"):
+        page = ""
+    return Release(ver, inst[1] if inst else None, inst[0] if inst else None, sha, str(data.get("body") or ""), page)
 
 
 def check_latest(current: str, api_url: str = API_LATEST, fetcher: Callable[[str], bytes] = None) -> CheckResult:
