@@ -25,7 +25,7 @@
 ## How to use
 
 1. **Import.** Drag a photo or a folder into the window, click **Open file**, or paste an image with Ctrl+V. Supported: JPG, PNG, BMP, TIFF, WebP and HEIC, up to 50 MB.
-2. **Processing.** The app separates the signature from the background, shadows, ruled lines and other text. If needed, adjust the frame, erase anything extra, or tune the filters.
+2. **Processing.** The app separates the signature from the background, shadows, ruled lines and other text. If needed, adjust the frame, erase anything extra, rotate the photo, or tune the filters.
 3. **Export.** Choose the formats, the signature color and size, then save the files.
 
 | 1. Import | 2. Processing | 3. Export |

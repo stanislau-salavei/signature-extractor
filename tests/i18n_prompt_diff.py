@@ -2,7 +2,7 @@
 a copy of /workspace/prompt/v2 — remark 91).
 
 Since remarks 77–85 (2026-11-19) the prompt table is no longer edited: the project CSV keeps every other row
-exactly as in the prompt copy, and only these rows differ (listed in NOTES.md, «Remarks 77–85», «86–89», «90–91»)."""
+exactly as in the prompt copy, and only these rows differ (listed in NOTES.md, «Remarks 77–85», «86–89», «90–91»); remark 123 adds the rotate rows."""
 import csv
 import io
 import os
@@ -19,12 +19,17 @@ R48 = Path(os.environ.get("SE_R48_DIR", "/workspace/rewrite/r48_try"))
 PRIVATE = Path(os.environ.get("SE_PRIVATE_DIR", "/workspace/private_test_data"))
 
 # text changed: 78 (no AI), 77 (one photo — the bar under the image), 85 (no final period),
-# 88 (no graphics card / DirectX 12 in the issue form), 89 (the reason inside the yellow card)
+# 88 (no graphics card / DirectX 12 in the issue form), 89 (the reason inside the yellow card), 123 (rotation)
 CHANGED = {
     "import.tip_background": "78", "process.meta.frame_large": "78, 85", "batch.reason_not_found": "78",
     "help.process.frame4": "78", "help.start.settings_text": "78", "help.prep.paper_text": "78",
-    "help.batch.all_text": "78", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
-    "dialog.apply_all.body": "85", "issue.body": "88",
+    "help.batch.all_text": "78, 123", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
+    "dialog.apply_all.body": "85", "issue.body": "88", "help.start.how2": "123", "help.process.frame3": "123",
+}
+# rows added (123): the rotate buttons on screen 2 and their help card
+ADDED = {
+    "process.tool.rotate_left", "process.tool.rotate_right", "help.process.rotate_title", "help.process.rotate",
+    "help.process.rotate_exif", "help.process.rotate_undo",
 }
 # rows removed (78): the AI and GPU switches, the AI help card, dialog 30 (replaced by the card of remark 74)
 REMOVED = {
@@ -51,10 +56,12 @@ def assert_matches_prompt(csv_path: Path, prompt_path: Path = PROMPT_CSV) -> Non
     assert a[0] == p[0]
     ids_a = [r[0] for r in a]
     ids_p = [r[0] for r in p]
-    assert set(ids_p) - set(ids_a) == REMOVED and not set(ids_a) - set(ids_p)
-    assert ids_a == [i for i in ids_p if i not in REMOVED]                              # same order
+    assert set(ids_p) - set(ids_a) == REMOVED and set(ids_a) - set(ids_p) == ADDED
+    assert [i for i in ids_a if i not in ADDED] == [i for i in ids_p if i not in REMOVED]   # same order
     pa = {r[0]: r for r in p}
     for r in a:
+        if r[0] in ADDED:
+            continue
         if r[0] in CHANGED:
             assert r[:2] == pa[r[0]][:2] and r[2:4] != pa[r[0]][2:4], r[0]
         else:

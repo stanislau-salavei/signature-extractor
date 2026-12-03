@@ -119,6 +119,8 @@ def _process(t):
     return [("intro", k("lead")),
             _card("hc_frame", t("process.tool.frame"), [_p(k("frame1"))] + [_lq(k(f"frame{i}")) for i in (2, 3, 4)]),
             _card("hc_eraser", t("process.tool.eraser"), [_p(k("eraser"))]),
+            _card("hc_rotate", k("rotate_title"), [_p(k("rotate")), _lq(k("rotate_exif")),
+                                                   _lq(k("rotate_undo"))]),                         # remark 123
             _card("hc_flatten", t("process.filter.flatten"), [_p(k("flatten"))]),
             _card("hc_ink", t("process.filter.ink"), [_p(k("ink")), _lq(k("ink_auto")), _lq(k("ink_manual")),
                                                                  _lq(k("ink_exclude"))]),          # remarks 66, 69

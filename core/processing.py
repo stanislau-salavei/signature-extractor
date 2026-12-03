@@ -285,6 +285,13 @@ class Photo:
     scale: float                    # working px / original px
     rgb: np.ndarray = field(repr=False, default=None)
     lab: np.ndarray = field(repr=False, default=None)
+    rotation: int = 0               # remark 123: clockwise degrees on top of the EXIF orientation
+    base: Optional["Photo"] = field(repr=False, compare=False, default=None)   # upright copy (rotation 0)
+
+    @property
+    def upright(self) -> "Photo":
+        """Remark 123: the photo before the user's turn (core.rotation.oriented_photo)."""
+        return self.base if self.base is not None else self
 
     @property
     def work_dpi(self) -> float:

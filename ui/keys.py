@@ -64,9 +64,10 @@ class KeysMixin:
         return "break"
 
     def _ctrl_key(self, e):
-        """Ctrl+O open, Ctrl+S export, Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Ctrl+V paste — whatever the
-        layout.  In a text field with a non-Latin layout the field's own Ctrl+A/C/V/X/Z/Y are sent as Tk
-        virtual events (with a Latin layout Tk's class bindings already did it)."""
+        """Ctrl+O open, Ctrl+S export, Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Ctrl+V paste, Ctrl+R / Ctrl+Shift+R
+        turn right / left (remark 123) — whatever the layout.  In a text field with a non-Latin layout the
+        field's own Ctrl+A/C/V/X/Z/Y are sent as Tk virtual events (with a Latin layout Tk's class bindings
+        already did it)."""
         try:
             ws = self.root.tk.call("tk", "windowingsystem")
         except tk.TclError:
@@ -90,6 +91,8 @@ class KeysMixin:
             return self._key(self.redo, text_ok=False)
         if letter == "v":
             return self._key(self.paste_clipboard, text_ok=False)
+        if letter == "r":           # remark 123: Ctrl+R turns right, Ctrl+Shift+R left (screen 2)
+            return self._key(lambda: self.rotate(-1 if shift else 1), text_ok=False)
         return None
 
     def _key(self, fn, text_ok=True):

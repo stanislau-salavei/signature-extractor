@@ -52,6 +52,11 @@ class Toolbar(Box):
                                 tooltip=lambda: app.t("process.tool.reset_auto") if self.reset.icon_only else "")
         self.undo = ToolButton(self, "", "undo", command=app.undo, tooltip=lambda: app.t("process.tool.undo"))
         self.redo = ToolButton(self, "", "redo", command=app.redo, tooltip=lambda: app.t("process.tool.redo"))
+        # remark 123: own group after undo / redo, icon-only, the shortcut in the tooltip
+        self.rot_left = ToolButton(self, "", "rotate_left", command=lambda: app.rotate(-1),
+                                   tooltip=lambda: app.t("process.tool.rotate_left"))
+        self.rot_right = ToolButton(self, "", "rotate_right", command=lambda: app.rotate(1),
+                                    tooltip=lambda: app.t("process.tool.rotate_right"))
         self.zoom_out = ToolButton(self, "", "zoom_out", command=lambda: page.preview.zoom_step(-1),
                                    tooltip=lambda: app.t("process.tool.zoom_out"))
         self.zoom_in = ToolButton(self, "", "zoom_in", command=lambda: page.preview.zoom_step(1),
@@ -59,6 +64,7 @@ class Toolbar(Box):
         self.fit = ToolButton(self, t("process.tool.fit"), "fit", command=lambda: page.preview.fit(),
                               tooltip=lambda: app.t("process.tool.fit") if self.fit.icon_only else "")
         self.sep_x = 0.0
+        self.sep2_x = 0.0
         self.zoom_x = 0.0
 
     def labels(self):
@@ -72,8 +78,8 @@ class Toolbar(Box):
         self.labels()
         full = [self.frame, self.eraser, self.reset]
         right_full = self.fit.natural_width()
-        need = 7 + sum(b.natural_width() for b in full) + 8 + 8 + 1 + 32 + 4 + 32 + 16 + \
-            32 + 4 + 48 + 4 + 32 + 4 + right_full + 7
+        need = 7 + sum(b.natural_width() for b in full) + 8 + 8 + 1 + 32 + 4 + 32 + \
+            8 + 1 + 8 + 32 + 4 + 32 + 16 + 32 + 4 + 48 + 4 + 32 + 4 + right_full + 7      # remark 123: rotate group
         compact = need > w
         self.reset.icon_only = compact
         self.fit.icon_only = compact
@@ -88,6 +94,11 @@ class Toolbar(Box):
         bx += 1 + 8
         self.undo.geom(bx, 6, 32, 32)
         self.redo.geom(bx + 36, 6, 32, 32)
+        bx += 36 + 32 + 8          # remark 123: 8 px, separator 1×22, 8 px, rotate left / right (32, gap 4)
+        self.sep2_x = bx
+        bx += 1 + 8
+        self.rot_left.geom(bx, 6, 32, 32)
+        self.rot_right.geom(bx + 36, 6, 32, 32)
         rx = w - 7
         fw = self.fit.natural_width(icon_only=compact)
         rx -= fw
@@ -104,8 +115,9 @@ class Toolbar(Box):
     def draw(self):
         w, h = self.lw, self.lh
         self.rrect(0, 0, w, h, 8, "card", "card_stroke")
-        if self.sep_x:
-            self.create_rectangle(S(self.sep_x), S(11), S(self.sep_x + 1), S(33), fill=Theme.c("vsep"), width=0)
+        for sx in (self.sep_x, self.sep2_x):
+            if sx:
+                self.create_rectangle(S(sx), S(11), S(sx + 1), S(33), fill=Theme.c("vsep"), width=0)
         z = round(self.page.preview.zoom * 100)
         self.text(self.zoom_x + 24, 22, f"{z} %", 12, anchor="center")
 
@@ -553,10 +565,8 @@ class ProcessPage(Box):
         self.sync_controls()
 
     def reset_frame(self):
-        job = self.app.job
-        if job and job.state.frame is not None:
-            self.app.edit(frame=None)
-            self.sync_controls()
+        """«Сбросить к авто»: automatic frame and, since remark 123, the photo at 0° (App.reset_auto)."""
+        self.app.reset_auto()
 
     def set_param(self, **kw):
         job = self.app.job

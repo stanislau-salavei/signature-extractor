@@ -23,6 +23,7 @@ from PIL import Image
 
 from core import export as ex
 from core import processing as P
+from core import rotation as R
 from core.history import HistoryStack
 from core.i18n import ru_plural_category
 
@@ -31,7 +32,7 @@ log = logging.getLogger(__name__)
 THUMB_PX = 128          # stored thumbnail (2× the 62 px tile, sharp at 125–200 %)
 LOADED_MAX = 3          # photos kept in memory with their full result (current + recent)
 
-# right-panel settings copied by «Применить ко всем» (all ProcessParams; crop frame and eraser stay per photo)
+# right-panel settings copied by «Применить ко всем» (all ProcessParams; crop frame, eraser and rotation stay per photo)
 FILTER_FIELDS = tuple(P.ProcessParams.__dataclass_fields__)
 
 
@@ -41,6 +42,7 @@ class EditState:
     params: P.ProcessParams
     frame: Optional[tuple]
     eraser: tuple = ()
+    rotation: int = 0       # remark 123: clockwise degrees (0/90/180/270); frame and eraser are in turned coordinates
 
 
 class Job:
@@ -134,6 +136,25 @@ class Job:
             self.thumb = thumb
         elif self.thumb is None:
             self.thumb = make_thumbnail(photo, result)
+
+    def sync_orientation(self) -> bool:
+        """Remark 123: after a turn, undo or redo the shown photo and the last result follow ``state.rotation``
+        at once (the reprocessing of the turned photo replaces the result later).  True if something turned."""
+        photo = self.photo
+        angle = R.norm_angle(self.state.rotation)
+        if photo is None or photo.rotation == angle:
+            return False
+        turns = (angle - photo.rotation) // 90 % 4
+        size = photo.size
+        self.photo = R.oriented_photo(photo, angle)
+        if self.result is not None:
+            self.result = R.turn_result(self.result, size, turns)
+            if not self.result.empty:
+                try:
+                    self.source = ex.source_from_result(self.result)
+                except Exception:
+                    log.warning("no export source for %s", self.name, exc_info=True)
+        return True
 
     def unload(self) -> None:
         """Free the working photo and the full-size masks (the summary stays)."""
@@ -289,7 +310,7 @@ class Batch:
     # ------------------------------------------------------------------ apply to all
     def apply_params_to_all(self, params: P.ProcessParams, source: Optional[Job] = None) -> List[Job]:
         """«Применить ко всем»: copy every right-panel setting (incl. the eyedropper colour) to the
-        other photos; crop frame and eraser stay.  One history step per changed photo."""
+        other photos; crop frame, eraser and rotation (remark 123) stay.  One history step per changed photo."""
         changed = []
         for j in self.items:
             if j is source:
@@ -297,7 +318,7 @@ class Batch:
             new = replace(j.state.params, **{f: getattr(params, f) for f in FILTER_FIELDS})
             if new == j.state.params:
                 continue
-            j.push(EditState(new, j.state.frame, j.state.eraser))
+            j.push(replace(j.state, params=new))
             changed.append(j)
         self.params = params
         if changed:
@@ -420,6 +441,7 @@ def process_job(job: Job, state: EditState, photo: Optional[P.Photo]):
             raise P.ImageLoadError(job.name)
         img, dpi = P.load_image(job.path)
         photo = P.prepare_photo(img, dpi, job.path.name)
+    photo = R.oriented_photo(photo, state.rotation)      # remark 123: on top of the EXIF orientation
     res = P.process(photo, state.params, state.frame, state.eraser)
     thumb = make_thumbnail(photo, res)
     return photo, res, thumb
