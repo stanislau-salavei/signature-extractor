@@ -75,7 +75,7 @@ BUILTIN_COLORS: List[Tuple[str, Optional[str]]] = [
     ("ink_blue", "#0B1F5C"),
     ("bright_blue", "#1D3FBF"),
 ]
-DEFAULT_COLOR_KEY = "blue"
+DEFAULT_COLOR_KEY = "bright_blue"       # remark 126: «Яркий синий» (was «Синий»)
 CUSTOM_COLOR_PREFIX = "custom:"
 
 WINDOWS_RESERVED = {
@@ -142,7 +142,7 @@ def rgb_to_hex(rgb: Sequence[int]) -> str:
 
 
 def resolve_color(key: str, custom_colors: Sequence[dict], photo_ink: Optional[Sequence[int]]) -> Tuple[int, int, int]:
-    """Colour key → RGB.  Unknown keys fall back to «Синий»."""
+    """Colour key → RGB.  Unknown keys fall back to the default «Яркий синий» (remark 126)."""
     if key == "as_photo":
         if photo_ink is not None:
             return tuple(int(c) for c in photo_ink[:3])  # type: ignore[return-value]
@@ -163,7 +163,7 @@ def resolve_color(key: str, custom_colors: Sequence[dict], photo_ink: Optional[S
 
 
 def remove_custom_color(custom_colors: List[dict], color_id: str, default_key: str) -> Tuple[List[dict], str]:
-    """Delete a user colour; if it was the default, the default becomes «Синий»."""
+    """Delete a user colour; if it was the default, the default becomes «Яркий синий» (remark 126)."""
     left = [c for c in custom_colors if str(c.get("id")) != str(color_id)]
     if default_key == CUSTOM_COLOR_PREFIX + str(color_id):
         default_key = DEFAULT_COLOR_KEY

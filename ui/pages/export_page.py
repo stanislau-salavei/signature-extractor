@@ -177,7 +177,7 @@ class ExportPage(SaveFlowMixin, Box):
         for key, kind, hx, tip, _c in self.color_items():
             if key == self.color_key:
                 return tip, hx
-        return self.app.t("color.blue"), "#1B2A8A"
+        return self.app.t(f"color.{ex.DEFAULT_COLOR_KEY}"), dict(ex.BUILTIN_COLORS)[ex.DEFAULT_COLOR_KEY]   # remark 126
 
     # ------------------------------------------------------------------ enter / leave
     def on_show(self):

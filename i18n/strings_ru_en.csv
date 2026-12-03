@@ -94,9 +94,9 @@ color.hue,10,Оттенок,Hue,
 color.name_placeholder,10,"Например, Фиолетовый","For example, Purple",Placeholder with an example colour name.
 color.as_photo,59–61,Как на фото,As in photo,Swatch tooltip; keeps the ink color from the photo.
 color.black,59–61,Чёрный,Black,Built-in color #000000.
-color.blue,"11–13, 16–18, 27, 33, 35–37, 48, 49, 51, 52, 54, 56, 58–61, 63–67",Синий,Blue,"Built-in color #1B2A8A, default; also the collapsed card value and Settings default."
+color.blue,"11–13, 16–18, 27, 33, 35–37, 48, 49, 51, 52, 54, 56, 58–61, 63–67",Синий,Blue,Built-in color #1B2A8A. Remark 126 (2026-12-03): no longer the default (the default is color.bright_blue).
 color.ink_blue,59–61,Чернильный синий,Ink blue,Built-in color #0B1F5C.
-color.bright_blue,59–61,Яркий синий,Bright blue,Built-in color #1D3FBF.
+color.bright_blue,59–61,Яркий синий,Bright blue,"Built-in color #1D3FBF. Remark 126 (2026-12-03): the default colour — the collapsed card value, the Settings default, the fallback for a deleted own default colour («По умолчанию станет Яркий синий») and for unknown colours."
 export.size,"11–13, 16–18, 21, 26, 33, 35, 48, 54, 58–61, 63",Размер подписи,Signature size,Card title; also a help heading.
 export.size.as_original,"35–37, 48, 49, 51, 52, 56, 58, 63",Как в исходнике,As in original,ComboBox item.
 export.size.preset_15x5,"11, 13, 16–18, 27, 35–37, 49, 51, 52, 54, 56, 58–61, 64–67",15 × 5 мм,15 × 5 mm,Default preset; matches the signature box of the GOST title block on Russian engineering drawings.

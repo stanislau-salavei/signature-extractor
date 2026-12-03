@@ -433,7 +433,7 @@ def test_r47_colour_card_rows_menu_and_delete(app):
     close_all()
     dlg = sp._delete_color("custom:1")
     assert "Бордо" in "".join(dlg.title_lines)
-    assert "По умолчанию станет Синий" in "".join(t for ln in dlg.lines for t, _ in ln)
+    assert "По умолчанию станет Яркий синий" in "".join(t for ln in dlg.lines for t, _ in ln)   # remark 126
     dlg._activate(1)                                              # «Отмена»
     assert app.settings.get("custom_colors")
     dlg = sp._delete_color("custom:1")

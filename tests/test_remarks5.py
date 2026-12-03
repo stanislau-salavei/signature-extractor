@@ -111,7 +111,7 @@ def test_png_dpi_migration_v2(settings_mod, tmp_path, saved, expected):
     s = settings_mod.SettingsManager([])
     assert s.get("png_resolution") == expected
     assert s.get("last_export") == {"png_dpi": 300, "formats": ["PNG"]}
-    assert json.loads(f.read_text(encoding="utf-8"))["settings_version"] == 3
+    assert json.loads(f.read_text(encoding="utf-8"))["settings_version"] == 4     # remark 126: v4
 
 
 @pytest.mark.parametrize("ver", [None, 1, 2])

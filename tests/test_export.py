@@ -138,14 +138,14 @@ def test_resolve_color():
     assert ex.resolve_color("blue", custom, None) == ex.hex_to_rgb("#1B2A8A")
     assert ex.resolve_color("custom:1", custom, None) == (0x5B, 0x3F, 0xA0)
     assert ex.resolve_color("as_photo", custom, (10, 20, 30)) == (10, 20, 30)
-    # unknown → default blue
-    assert ex.resolve_color("custom:404", custom, None) == ex.hex_to_rgb("#1B2A8A")
+    # unknown → the default «Яркий синий» (remark 126; was «Синий»)
+    assert ex.resolve_color("custom:404", custom, None) == ex.hex_to_rgb("#1D3FBF")
 
 
 def test_remove_custom_color_resets_default():
     custom = [{"id": "1", "hex": "#5B3FA0"}, {"id": "2", "hex": "#000001"}]
     left, default = ex.remove_custom_color(list(custom), "1", "custom:1")
-    assert [c["id"] for c in left] == ["2"] and default == "blue"
+    assert [c["id"] for c in left] == ["2"] and default == "bright_blue"     # remark 126
     left, default = ex.remove_custom_color(list(custom), "2", "black")
     assert default == "black"
 

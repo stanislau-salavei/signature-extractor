@@ -199,7 +199,7 @@ class _Content(Box):
         super().__init__(master, bg=bg)
         self.blocks = blocks
         self.text_w, self.pad_l, self.pad_t = text_w, pad_l, pad_t
-        self.page = page          # page: lead 13.5 in text colour; dialog: 13 muted (as before)
+        self.page = page          # page: lead 13.5; dialog: 13 (remark 125: all help text in the text colour)
 
     def measure(self):
         return self._layout(draw=False)
@@ -242,7 +242,7 @@ class _Content(Box):
                     yy += 6
                 elif prev in ("li", "ol"):
                     yy += 4
-                yy += self._runs(x, yy, data, tw, 13, P_LH, "muted", draw)
+                yy += self._runs(x, yy, data, tw, 13, P_LH, "text", draw)     # remark 125: dark, as list items
             elif kind == "pk":
                 yy += self._runs(x, yy, data, tw, 13, P_LH, "text", draw)
             elif kind == "li":
@@ -307,7 +307,7 @@ class _Content(Box):
         self._mark(x0 + 1 + EX_PAD + 2, cy + 0.3, True)
         tx = x0 + 1 + EX_PAD + 2 + 18 + 8
         self.text(tx, cy + 9.3, ex["good"], 13.5, "semibold")
-        self._runs(tx, cy + 18.6 + 2, [(ex["good_text"], "normal")], good_cap_w, 12.5, SMALL_LH, "muted")
+        self._runs(tx, cy + 18.6 + 2, [(ex["good_text"], "normal")], good_cap_w, 12.5, SMALL_LH, "text")   # remark 125
         # bad 2 × 2
         for i, name in enumerate(EX_BAD):
             col, row = i % 2, i // 2
@@ -345,7 +345,7 @@ class _Content(Box):
                 y += CARD_GAP
             if kind == "intro":
                 px, lh = (13.5, 20.25) if self.page else (13, LH)
-                y += self._runs(PAD_L, y, [(data, "normal")], TEXT_W, px, lh, "text" if self.page else "muted", draw)
+                y += self._runs(PAD_L, y, [(data, "normal")], TEXT_W, px, lh, "text", draw)     # remark 125
             elif kind == "intro_logo":
                 px, lh = (13.5, 20.25) if self.page else (13, LH)
                 lines = wrap_runs([(data, "normal")], TEXT_W - 64, px)
@@ -354,7 +354,7 @@ class _Content(Box):
                 if draw:
                     self.put_cached(PAD_L, y + (hh - 48) / 2, ("logo", 48), lambda: gfx.icon("app_tile", 48, None))
                     self._runs(PAD_L + 64, y + (hh - th) / 2, [(data, "normal")], TEXT_W - 64, px, lh,
-                               "text" if self.page else "muted", True)
+                               "text", True)
                 y += hh
             elif kind == "card":
                 y += self._card(PAD_L, y, TEXT_W, data, draw)

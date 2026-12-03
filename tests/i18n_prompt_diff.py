@@ -32,6 +32,8 @@ ADDED = {
     "help.process.rotate_exif", "help.process.rotate_undo",
     "update.current", "update.changes_title", "update.all_changes",
 }
+# rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
+NOTE_CHANGED = {"color.blue", "color.bright_blue"}
 # rows removed (78): the AI and GPU switches, the AI help card, dialog 30 (replaced by the card of remark 74)
 REMOVED = {
     "process.ai", "process.ai_desc", "settings.ai_default", "settings.ai_default.desc", "settings.gpu",
@@ -65,5 +67,7 @@ def assert_matches_prompt(csv_path: Path, prompt_path: Path = PROMPT_CSV) -> Non
             continue
         if r[0] in CHANGED:
             assert r[:2] == pa[r[0]][:2] and r[2:4] != pa[r[0]][2:4], r[0]
+        elif r[0] in NOTE_CHANGED:
+            assert r[:4] == pa[r[0]][:4] and r[4] != pa[r[0]][4], r[0]
         else:
             assert r == pa[r[0]], r[0]

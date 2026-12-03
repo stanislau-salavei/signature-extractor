@@ -60,7 +60,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "dxf_line_mm": 0.18,          # DXF centreline thickness (remark 9)
     "svg_mode": "original",       # SVG thickness: original (filled outline) | stroke (remark 22)
     "svg_line_mm": 0.18,          # SVG «Заданная толщина», separate from DXF
-    "default_color": "blue",
+    "default_color": "bright_blue",   # remark 126 (was "blue"); == core.export.DEFAULT_COLOR_KEY
     "png_resolution": 1200,       # remark 36: 300 | 600 | 1200 (150 removed)
     "save_folder": None,          # fixed at the first launch: Documents\<export.default_folder> (remark 83)
     "name_template": None,        # None = settings.name_template.value of the UI language
@@ -71,9 +71,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "custom_colors": [],
     "window": None,               # remark 92: {"w", "h", "maximized"} — normal client size in logical px
     "last_export": {},            # formats, size, custom_w/h, png_dpi, color, svg_mode — kept after «Готово»
-    "settings_version": 3,
+    "settings_version": 4,
 }
-SETTINGS_VERSION = 3
+SETTINGS_VERSION = 4               # v4 (remark 126): the saved default colour «Синий» becomes «Яркий синий» once
 OLD_MARGIN_DEFAULT = 2.0          # v1 default; v2 makes 0.5 mm the default in every mode
 PNG_DPI_VALUES = (300, 600, 1200)
 
@@ -190,6 +190,8 @@ class SettingsManager:
                     self.data["crop_margin_mm"] = DEFAULT_SETTINGS["crop_margin_mm"]
                 if ver < 3:
                     self._migrate_png_dpi(parsed)
+                if ver < 4:
+                    self._migrate_default_color(parsed)
                 self.data["settings_version"] = SETTINGS_VERSION
                 self._safe_save()
         except Exception:
@@ -208,6 +210,20 @@ class SettingsManager:
         if isinstance(last, dict) and last.get("png_dpi") == 150:
             last = dict(last)
             last["png_dpi"] = 300
+            self.data["last_export"] = last
+
+    def _migrate_default_color(self, parsed: Dict[str, Any]) -> None:
+        """Remark 126 (once, v3 → v4): the default colour «Синий» ("blue", the old default every earlier version
+        saved) becomes «Яркий синий» ("bright_blue").  The remembered last-export colour «Синий» follows it, so
+        screen 3 opens with the new default too.  Own colours and any other choice stay; settings_version 4 is
+        saved at once, so a user who picks «Синий» again later keeps it."""
+        if parsed.get("default_color") != "blue":
+            return
+        self.data["default_color"] = "bright_blue"
+        last = self.data.get("last_export")
+        if isinstance(last, dict) and last.get("color") == "blue":
+            last = dict(last)
+            last["color"] = "bright_blue"
             self.data["last_export"] = last
 
     def _safe_save(self) -> None:
@@ -250,7 +266,7 @@ class SettingsManager:
 
     def delete_custom_color(self, key: str) -> str:
         """Stage 5: one action for screen 3 and Settings — remove an own colour; a deleted default
-        colour gives «Синий» back; a remembered last-export colour is forgotten.  Returns the default."""
+        colour gives «Яркий синий» back (remark 126); a remembered last-export colour is forgotten.  Returns the default."""
         cid = key[len(ex.CUSTOM_COLOR_PREFIX):] if key.startswith(ex.CUSTOM_COLOR_PREFIX) else key
         left, new_default = ex.remove_custom_color(list(self.data.get("custom_colors") or []), cid,
                                                    self.data.get("default_color", ex.DEFAULT_COLOR_KEY))

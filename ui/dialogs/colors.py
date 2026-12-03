@@ -4,7 +4,7 @@
   built-in colours, then the user's own colours.
 * ``add_color`` / ``edit_color`` / ``set_default_color`` — settings data.
 * ``confirm_delete_color`` — «Удалить цвет «{name}»?», red «Удалить» + «Отмена» (Esc = «Отмена»); when the
-  colour was the default, the line «По умолчанию станет Синий».  Used by Settings › «Цвет подписи по
+  colour was the default, the line «По умолчанию станет Яркий синий» (remark 126).  Used by Settings › «Цвет подписи по
   умолчанию» and by «Удалить цвет» / right click on screen 3."""
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def color_name(app, key: str) -> str:
     for k, name, _hx, _c in color_items(app):
         if k == key:
             return name
-    return app.t("color.blue")
+    return app.t(f"color.{ex.DEFAULT_COLOR_KEY}")      # remark 126: «Яркий синий»
 
 
 def find_custom(app, key: str) -> Optional[dict]:
@@ -76,7 +76,7 @@ def confirm_delete_color(app, key: str, on_done: Optional[Callable[[], None]] = 
         return None
     t = app.t
     is_default = app.settings.get("default_color", ex.DEFAULT_COLOR_KEY) == key
-    body = t("settings.delete_color.default_note", name=t("color.blue")) if is_default else ""
+    body = t("settings.delete_color.default_note", name=t(f"color.{ex.DEFAULT_COLOR_KEY}")) if is_default else ""
 
     def ok():
         app.settings.delete_custom_color(key)
