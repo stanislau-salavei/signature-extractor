@@ -368,6 +368,9 @@ begin
     Log('Removed ' + Dir)
   else
     Log('Kept ' + Dir + ' (other files or not present)');
+  { downloaded updates: %LOCALAPPDATA%\Signature Extractor\updates since remark 138, the temp folder before }
+  DelTree(ExpandConstant('{localappdata}\Signature Extractor\updates'), True, True, True);
+  RemoveDir(ExpandConstant('{localappdata}\Signature Extractor'));
   DelTree(GetTempDir + 'SignatureExtractor-update', True, True, True);
 end;
 

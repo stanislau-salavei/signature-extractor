@@ -165,7 +165,7 @@ function Stop-Setup {
 
 # ---------------------------------------------------------------- uninstall (remark 122)
 $DataDir = Join-Path $env:APPDATA "Signature Extractor"
-$UpdDir = Join-Path ([System.IO.Path]::GetTempPath()) "SignatureExtractor-update"
+$UpdDir = Join-Path $env:LOCALAPPDATA "Signature Extractor\updates"      # core/updater.update_dir (remark 138)
 $ExportDir = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Signatures"
 $UninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A610AA29-D7B2-4BD1-8564-F1469C0509C5}_is1"
 

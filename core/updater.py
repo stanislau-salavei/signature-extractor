@@ -2,8 +2,9 @@
 
 * ``check_latest()`` asks ``releases/latest``, compares the tag with the running version and finds the
   installer ``SignatureExtractor-<ver>-setup.exe`` and its ``….exe.sha256`` asset.
-* ``download()`` writes the installer into the temp folder (``.part`` first, then renamed), with progress
-  and cancel; ``expected_sha256()`` reads the sum from the .sha256 asset, or from the release notes;
+* ``download()`` writes the installer into the app's own folder %LOCALAPPDATA%\\Signature Extractor\\updates
+  (``.part`` first, then renamed), with progress, cancel and a size limit; only https addresses on GitHub's
+  download hosts are opened, redirects included (remark 138); ``expected_sha256()`` reads the sum from the .sha256 asset, or from the release notes;
   ``verify()`` compares it with the downloaded file.  A file whose sum does not match is deleted.
 * ``due()`` — the silent check on start-up runs at most once a day.
 
@@ -23,6 +24,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Tuple
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +85,12 @@ TIMEOUT = 8.0
 CHUNK = 64 * 1024
 _HEX64 = re.compile(r"\b([0-9a-fA-F]{64})\b")
 
+# remark 138: release assets are only downloaded from GitHub (the asset link on github.com redirects to a
+# signed URL on one of the githubusercontent download hosts), over https, and not larger than these limits
+ASSET_HOSTS = frozenset({"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"})
+MAX_INSTALLER_BYTES = 300 * 1024 * 1024     # the 1.0.2 installer is ~48 MB
+MAX_SMALL_ASSET_BYTES = 64 * 1024           # .sha256 / .sig text files
+
 
 class DownloadCancelled(Exception):
     pass
@@ -138,9 +146,44 @@ def fetch(url: str, timeout: float = TIMEOUT) -> bytes:
         return r.read()
 
 
+def asset_url_ok(url: str) -> bool:
+    """Remark 138: https on one of :data:`ASSET_HOSTS` (no user info, default port)."""
+    try:
+        p = urlsplit(str(url or ""))
+        port = p.port
+    except ValueError:
+        return False
+    return (p.scheme == "https" and (p.hostname or "").lower() in ASSET_HOSTS and not p.username
+            and port in (None, 443))
+
+
+class _AssetRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another allowed download address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not asset_url_ok(newurl):
+            raise urllib.error.URLError(f"redirect to a download address that is not allowed: {urlsplit(newurl).hostname}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_ASSET_OPENER = urllib.request.build_opener(_AssetRedirects)
+
+
 def open_stream(url: str, timeout: float = TIMEOUT):
+    """The installer download (remark 138: GitHub download hosts only, also after redirects)."""
+    if not asset_url_ok(url):
+        raise DownloadFailed(f"not a GitHub download address: {url!r}")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    return urllib.request.urlopen(req, timeout=timeout)
+    return _ASSET_OPENER.open(req, timeout=timeout)
+
+
+def fetch_asset(url: str, timeout: float = TIMEOUT, limit: int = MAX_SMALL_ASSET_BYTES) -> bytes:
+    """A small release asset (.sha256 / .sig): the same address check, at most ``limit`` bytes."""
+    with open_stream(url, timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise DownloadFailed(f"asset larger than {limit} bytes: {url!r}")
+    return data
 
 
 def parse_release(data: dict) -> Release:
@@ -191,7 +234,7 @@ def sha_from_text(text: str) -> Optional[str]:
 
 def expected_sha256(rel: Release, fetcher: Callable[[str], bytes] = None) -> Optional[str]:
     """From the ``.sha256`` asset («<hash>  <file>»); if it is missing or unreadable — from the notes."""
-    fetcher = fetcher or fetch
+    fetcher = fetcher or fetch_asset
     if rel.sha_url:
         try:
             s = sha_from_text(fetcher(rel.sha_url).decode("utf-8", "replace"))
@@ -211,9 +254,19 @@ def file_sha256(path: Path) -> str:
 
 
 def update_dir() -> Path:
-    d = Path(tempfile.gettempdir()) / "SignatureExtractor-update"
+    """Remark 138: the app's own per-user folder (%LOCALAPPDATA%\\Signature Extractor\\updates), not the shared
+    temp folder, so nothing else replaces the installer between the checks and its start."""
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+    root = Path(base) if base else Path(tempfile.gettempdir())
+    d = root / "Signature Extractor" / "updates"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _clear_old(dest_dir: Path) -> None:
+    """Earlier downloads (installers already run, broken ``.part`` files) are removed before a new one."""
+    for p in list(dest_dir.glob("SignatureExtractor-*-setup.exe*")):
+        _rm(p)
 
 
 def download(rel: Release, dest_dir: Optional[Path] = None, progress: Callable[[int, int], None] = None,
@@ -226,9 +279,12 @@ def download(rel: Release, dest_dir: Optional[Path] = None, progress: Callable[[
     dest_dir.mkdir(parents=True, exist_ok=True)
     final = dest_dir / (rel.installer_name or f"SignatureExtractor-{rel.version}-setup.exe")
     part = final.with_name(final.name + ".part")
+    _clear_old(dest_dir)
     try:
         with opener(rel.installer_url) as r, open(part, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0) if getattr(r, "headers", None) else 0
+            if total > MAX_INSTALLER_BYTES:
+                raise DownloadFailed(f"installer too large: {total} bytes")
             done = 0
             while True:
                 if cancel is not None and cancel.is_set():
@@ -238,6 +294,8 @@ def download(rel: Release, dest_dir: Optional[Path] = None, progress: Callable[[
                     break
                 f.write(chunk)
                 done += len(chunk)
+                if done > MAX_INSTALLER_BYTES:
+                    raise DownloadFailed(f"installer larger than {MAX_INSTALLER_BYTES} bytes")
                 if progress:
                     progress(done, total)
         if total and done < total:

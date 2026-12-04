@@ -181,12 +181,12 @@ def test_iss_uninstall_remove_settings():
     assert f"{{userappdata}}\\{S.APP_DIR_NAME}'" in body
     assert "'\\settings.json'" in body and "settings_*.tmp" in body                  # core/settings.Settings.save
     assert f"'\\{L.LOG_NAME}*'" in body                                              # log + .1 … .3 backups
-    assert "GetTempDir + 'SignatureExtractor-update'" in body                        # core/updater.update_dir
-    upd = (ROOT / "core" / "updater.py").read_text(encoding="utf-8")
-    assert '/ "SignatureExtractor-update"' in upd
+    # core/updater.update_dir (remark 138) and the temp folder older versions downloaded to
+    assert "{localappdata}\\Signature Extractor\\updates'" in body
+    assert "GetTempDir + 'SignatureExtractor-update'" in body
     # only these files: the folder goes only if empty, nothing else is deleted recursively there
     assert "RemoveDir(Dir)" in body and "DelTree(Dir," not in body
-    assert body.count("DelTree(") == 3
+    assert body.count("DelTree(") == 4
 
 
 def test_iss_license_note_with_link_no_license_page():
