@@ -68,17 +68,26 @@ jobs:
           INNO_VERSION: "6.7.1"     # remark 133: the compiler version is fixed (preinstalled on the runner, else from Chocolatey)
         run: |
           function Find-Iscc { @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1 }
-          function Inno-Version($p) { if ($p) { (((Get-Item $p).VersionInfo.ProductVersion -replace '[^0-9.]', '') -split '\.')[0..2] -join '.' } }
+          # ISCC.exe has no version resource; the version is in Inno Setup's own uninstall entry
+          function Inno-Version {
+            foreach ($k in "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
+                           "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
+                           "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1") {
+              $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).DisplayVersion
+              if ($v) { return ((($v -replace '[^0-9.]', '') -split '\.')[0..2] -join '.') }
+            }
+            return "none"
+          }
           $iscc = Find-Iscc
-          if ((Inno-Version $iscc) -ne $env:INNO_VERSION) {
-            "Inno Setup on the runner: $(Inno-Version $iscc); installing $env:INNO_VERSION"
+          if ((Inno-Version) -ne $env:INNO_VERSION) {
+            "Inno Setup on the runner: $(Inno-Version); installing $env:INNO_VERSION"
             choco install innosetup --version $env:INNO_VERSION -y --force --no-progress
             $iscc = Find-Iscc
           }
           if (-not $iscc) { throw "ISCC.exe not found" }
-          if ((Inno-Version $iscc) -ne $env:INNO_VERSION) { throw "Inno Setup $(Inno-Version $iscc) != $env:INNO_VERSION" }
+          if ((Inno-Version) -ne $env:INNO_VERSION) { throw "Inno Setup $(Inno-Version) != $env:INNO_VERSION" }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Inno Setup $(Inno-Version $iscc): $iscc"
+          "Inno Setup $(Inno-Version): $iscc"
 
       - name: Build (PyInstaller onedir + installer + SHA-256)
         id: build
