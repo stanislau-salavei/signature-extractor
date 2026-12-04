@@ -23,22 +23,36 @@ def app(tmp_path_factory):
         yield a
 
 
-@pytest.fixture(scope="module")
-def app_small(tmp_path_factory):
-    """The main window at its minimum size, 1024×616."""
-    with fresh_app(tmp_path_factory.mktemp("app_small"), size="1024x616") as a:
-        yield a
+@pytest.fixture
+def app_small(app):
+    """The same window at its minimum size, 1024×616 (only one Tk root may live at a time)."""
+    yield from _sized(app, "1024x616")
 
 
-@pytest.fixture(scope="module")
-def settings_app(tmp_path_factory):
+@pytest.fixture
+def settings_app(app):
     """1024×768 with «Параметры» open and screen 3 created (not shown), for the settings and export cards."""
-    with fresh_app(tmp_path_factory.mktemp("settings_app"), size="1024x768") as a:
-        from ui.pages.export_page import ExportPage
-        a.export_page = ExportPage(a.root, a)
-        a.open_settings()
-        pump(a, 300)
-        yield a
+    from ui.pages.export_page import ExportPage
+    if app.export_page is None:
+        app.export_page = ExportPage(app.root, app)
+    gen = _sized(app, "1024x768")
+    next(gen)
+    if not app.settings_open:
+        app.open_settings()
+        pump(app, 300)
+    yield app
+    next(gen, None)
+
+
+def _sized(app, size):
+    from ui.widgets.overlay import Popup
+    app.root.geometry(f"{size}+0+0")
+    pump(app, 100)
+    yield app
+    while Popup.current is not None:
+        Popup.close_current()
+    app.root.geometry("1280x720+0+0")
+    pump(app, 50)
 
 
 @pytest.fixture

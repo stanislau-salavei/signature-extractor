@@ -1,13 +1,18 @@
 """Behaviour of saving on screen 3 (ui/pages/export/save_flow.py, remark 135): the save dialog, «Если файл уже
 есть», errors with «Повторить», «Готово» / «Открыть папку», and saving a batch to a folder."""
 import errno
+import time
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image
+from PIL import ImageDraw
 
 from core import export as ex
-from tests.ui_helpers import current_dialog, fresh_app, pump
+from tests.ui_helpers import current_dialog
+from tests.ui_helpers import fresh_app
+from tests.ui_helpers import pump
+
 
 PAPER, BLUE = (236, 232, 222), (30, 50, 150)
 
@@ -330,3 +335,121 @@ def test_batch_save_locks_navigation_until_it_ends(app, tmp_path):
     assert app.page == "export"
     page.cancel_batch_save()
     assert not app.saving and page.saved is None and page.bar.save.visible
+
+
+# ------------------------------------------------------------------ test photos
+def _photo(path: Path, ink=True, dpi=True, seed=0):
+    im = Image.new("RGB", (900, 560), (239, 236, 227))
+    if ink:
+        d = ImageDraw.Draw(im)
+        pts = [(150 + 60 * k + 7 * seed, 300 + (60 if k % 2 else -60)) for k in range(10)]
+        d.line(pts, fill=(30, 45, 140), width=9, joint="curve")
+        d.line([(140, 360), (780, 330)], fill=(30, 45, 140), width=7)
+    im.save(path, quality=92, **({"dpi": (300, 300)} if dpi else {}))
+    return path
+
+
+@pytest.fixture
+def folder(tmp_path):
+    d = tmp_path / "photos"
+    d.mkdir()
+    for i in range(6):
+        _photo(d / f"IMG_{100 + i}.jpg", ink=i != 3, dpi=i != 4, seed=i)
+    return d
+
+
+def pump_s4(app_small, ms=50, until=None, timeout=20.0):
+    end = time.time() + (timeout if until else ms / 1000)
+    while time.time() < end:
+        app_small.root.update()
+        if until is not None and until():
+            break
+        time.sleep(0.01)
+
+
+def _close_popups():
+    from ui.widgets.overlay import Popup
+    while Popup.current is not None:
+        Popup.close_current()
+
+
+def _open_batch(app_small, folder):
+    _close_popups()
+    app_small.go_home()
+    app_small.open_paths([folder])
+    pump_s4(app_small, until=lambda: app_small.batch is not None and app_small.page == "process" and not app_small.batch.busy())
+    pump_s4(app_small, 100)
+
+
+def test_ui_batch_save_writes_all_files(app_small, folder, tmp_path):
+    _open_batch(app_small, folder)
+    app_small.remove_photo(app_small.batch.items[3])
+    pump_s4(app_small, until=lambda: app_small.batch.ready_for_export())
+    app_small.go_export()
+    pump_s4(app_small, 300)
+    pg = app_small.export_page
+    assert app_small.page == "export" and pg.strip.visible and pg.count.visible
+    fmts = pg.selected_formats()
+    out = tmp_path / "out"
+    out.mkdir()
+    app_small.settings.set("if_exists", "add_number")   # 43: default is now «Спрашивать»
+    pg.start_batch_save(out, fmts)
+    assert app_small.saving and pg.dim.active
+    pump_s4(app_small, until=lambda: not pg._saving, timeout=40)
+    files = sorted(p.name for p in out.iterdir())
+    assert len(files) == 5 * len(fmts)
+    assert pg.saved == (5 * len(fmts), out) and app_small.batch.saved and not pg.dim.active
+    # second run into the same folder, «Если файл уже есть» = «Добавить номер»
+    pg.changed()
+    pg.start_batch_save(out, fmts)
+    pump_s4(app_small, until=lambda: not pg._saving, timeout=40)
+    assert len(list(out.iterdir())) == 10 * len(fmts)
+    assert any(n.endswith("(2).png") for n in (p.name for p in out.iterdir()))
+
+
+def test_ui_batch_save_cancel_shows_real_count(app_small, folder, tmp_path):
+    _open_batch(app_small, folder)
+    app_small.remove_photo(app_small.batch.items[3])
+    pump_s4(app_small, until=lambda: app_small.batch.ready_for_export())
+    app_small.go_export()
+    pump_s4(app_small, 200)
+    pg = app_small.export_page
+    out = tmp_path / "cancel"
+    out.mkdir()
+    pg.start_batch_save(out, pg.selected_formats())
+    pump_s4(app_small, until=lambda: pg._sess.saved >= 1, timeout=20)
+    pg.cancel_batch_save()
+    n = len(list(out.iterdir()))
+    assert not app_small.saving and pg.saved == (n, out) and n >= 1
+    assert not app_small.batch.saved                                          # unsaved work remains
+    pump_s4(app_small, 500)
+    assert len(list(out.iterdir())) == n                                # nothing written after cancel
+
+
+def test_ui_ask_mode_dialog_with_apply_all(app_small, folder, tmp_path):
+    from ui.widgets.overlay import Popup
+    _open_batch(app_small, folder)
+    app_small.remove_photo(app_small.batch.items[3])
+    pump_s4(app_small, until=lambda: app_small.batch.ready_for_export())
+    app_small.go_export()
+    pump_s4(app_small, 200)
+    pg = app_small.export_page
+    out = tmp_path / "ask"
+    out.mkdir()
+    tpl = app_small.settings.name_template(app_small.t("settings.name_template.value"))
+    for stem in ("IMG_100", "IMG_101"):
+        (out / (ex.expand_template(tpl, stem) + ".png")).write_bytes(b"old")
+    app_small.settings.set("if_exists", "ask")
+    try:
+        pg.start_batch_save(out, ("PNG",))
+        pump_s4(app_small, until=lambda: Popup.current is not None)
+        dlg = Popup.current
+        assert dlg.check_label == app_small.t("batch.apply_all")
+        dlg.checked = True
+        dlg._activate(1)                                               # «Заменить» for all
+        pump_s4(app_small, until=lambda: not pg._saving, timeout=30)
+        assert Popup.current is None and pg._sess.decision == "replace"
+        assert len(list(out.iterdir())) == 5
+        assert (out / (ex.expand_template(tpl, "IMG_101") + ".png")).read_bytes() != b"old"
+    finally:
+        app_small.settings.set("if_exists", "add_number")

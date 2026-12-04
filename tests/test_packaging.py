@@ -1,21 +1,33 @@
-"""Stage 6 (2026-11-19): installer and release files, update flags, test-repository override, version in one
-place; remark 92: the window keeps its size and maximized state (not its position), fitted to the screen.
-Tests named ``test_ui_*`` need an X display (they are skipped without one)."""
-import importlib
-import json
-import os
+"""Build and release files: installer script, PyInstaller spec, CI workflow, pins, release notes."""
 import re
-import time
 from pathlib import Path
 
 import pytest
 
 from core import updater as U
-from core import window_geom as WG
+
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+# ================================================================== 84: release v1.0
+def test_r84_release_is_v1_0():
+    from ui import app as A
+    from ui.pages import settings_page as SP
+    from core import updater as U
+    assert A.VERSION == "1.0.2" and A.RELEASE_TAG == "v1.0.2" and SP.RELEASE_TAG == A.RELEASE_TAG
+    assert not U.is_newer("v1.0", "1.0") and U.is_newer("v1.1", "1.0") and U.is_newer("v1.0.1", "1.0")
+    notes = next((p for p in (ROOT / "NOTES.md", ROOT.parent / "NOTES.md") if p.exists()), None)   # repo / local
+    if notes is not None:
+        assert "tag `v1.0`" in notes.read_text(encoding="utf-8")
+
+
 PKG = ROOT / "packaging"
+
+
 ISS = PKG / "installer.iss"
+
+
 # The workflow lives in .github/workflows; until the box's GitHub token has the «workflow» scope it waits in
 # packaging/ci/ (same file, moved by one commit) — the tests check whichever is there.
 WF = next((p for p in (ROOT / ".github" / "workflows" / "build-installer.yml",
@@ -293,7 +305,6 @@ def test_release_notes_draft():
     assert "AI" not in t.replace("AutoCAD", "") and "DirectX" not in t
 
 
-
 def test_release_notes_v101():
     t = (ROOT / "docs" / "release_notes" / "v1.0.1.md").read_text(encoding="utf-8")
     assert t.startswith("## Извлечение подписи 1.0.1\n") and "<!--" not in t
@@ -322,199 +333,49 @@ def test_release_notes_v102():
                    for x in ru)                                            # the RU block only
     assert all("setup.exe" not in x and "SHA" not in x for x in ru + en)
 
-# ================================================================== update from the app
-def test_update_installer_flags_d5(tmp_path):
-    from ui import platform_win as PW
-    cmd = PW.installer_command(tmp_path / "SignatureExtractor-1.1-setup.exe")
-    assert cmd[0].endswith("SignatureExtractor-1.1-setup.exe")
-    assert cmd[1:] == ["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS"]
-    assert "/VERYSILENT" not in cmd
+
+# ================================================================== 99: pi-heif instead of pillow-heif
+def test_r99_pi_heif_decoder_only():
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    spec = (ROOT / "packaging" / "SignatureExtractor.spec").read_text(encoding="utf-8")
+    assert re.search(r"^pi-heif\b", req, re.M) and "pillow-heif" not in req
+    assert 'collect_submodules("pi_heif")' in spec and "collect_submodules(\"pillow_heif\")" not in spec
 
 
-def test_update_api_env_override(monkeypatch):
-    monkeypatch.delenv(U.API_ENV, raising=False)
-    assert U.api_url() == U.API_LATEST == "https://api.github.com/repos/stanislau-salavei/signature-extractor/releases/latest"
-    test = "https://api.github.com/repos/someone/se-update-test/releases/latest"
-    monkeypatch.setenv(U.API_ENV, test)
-    assert U.api_url() == test
-    monkeypatch.setenv(U.API_ENV, "file:///etc/passwd")
-    assert U.api_url() == U.API_LATEST
+# ================================================================== 94: exact versions for the build
+def test_r94_constraints_pin_every_requirement():
+    pins = {}
+    for line in (ROOT / "packaging" / "constraints-win.txt").read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            name, _, ver = line.partition("==")
+            assert ver and re.fullmatch(r"[0-9][0-9A-Za-z.]*", ver), line
+            pins[name.lower().replace("_", "-")] = ver
+    for f in ("requirements.txt", "requirements-dev.txt", "packaging/requirements-build.txt"):
+        for line in (ROOT / f).read_text(encoding="utf-8").splitlines():
+            line = line.split("#")[0].strip()
+            if line and not line.startswith("-r"):
+                name = re.split(r"[<>=!~ ]", line)[0].lower().replace("_", "-")
+                assert name in pins, (f, name)
+    wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
+    assert "--require-hashes --no-deps -r packaging/requirements-win.lock" in wf     # remark 133 (tests/test_build_pins.py)
 
 
-def test_release_tag_and_asset_names_match_updater():
-    data = {"tag_name": "v1.0.1", "body": "",
-            "assets": [{"name": "SignatureExtractor-1.0.1-setup.exe", "browser_download_url": "https://x/a.exe"},
-                       {"name": "SignatureExtractor-1.0.1-setup.exe.sha256", "browser_download_url": "https://x/a.sha"}]}
-    r = U.parse_release(data)
-    assert r.installer_url == "https://x/a.exe" and r.sha_url == "https://x/a.sha"
-    assert U.is_newer("v1.0.1", "1.0") and U.is_newer("v1.1", "1.0.1") and not U.is_newer("v1.0", "1.0")
+# ================================================================== 98, 104, 105: smaller build; D7, D8
+def test_r98_r104_r105_spec_excludes():
+    spec = (ROOT / "packaging" / "SignatureExtractor.spec").read_text(encoding="utf-8")
+    assert '"opencv_videoio_ffmpeg" not in b[0].lower()' in spec and spec.index("a.binaries = [") < spec.index("COLLECT(")
+    for ext in ("**/*.c", "**/*.pyx", "**/*.pxd", "**/*.pyi", "**/*.h", "**/tests/**"):
+        assert f'"{ext}"' in spec
+    assert '"PIL.AvifImagePlugin", "PIL._avif"' in spec
+    assert "AI" not in spec and "remark 78" not in spec                    # D8: no stale AI comments
+    assert '"onnxruntime", "torch",' in spec                               # the excludes themselves stay
+    wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
+    assert "opencv_videoio_ffmpeg*" in wf and "_avif*" in wf               # checked in the built program
 
 
-# ================================================================== remark 92: pure logic
-AREA = (0, 0, 1920, 1040)      # 1080p minus the taskbar
-
-
-def test_r92_default_size_centred():
-    w, h, x, y, maxi, mw, mh = WG.initial_geometry(None, AREA, (16, 39), 1.0)
-    assert (w, h, maxi) == (1280, 768, False) and (mw, mh) == (1024, 648)
-    assert x == (1920 - 1296) // 2 and y == (1040 - 807) // 2
-
-
-def test_r92_saved_size_and_maximized_kept():
-    saved = WG.to_saved(1500.4, 900.6, True)
-    assert saved == {"w": 1500, "h": 901, "maximized": True}
-    w, h, x, y, maxi, *_ = WG.initial_geometry(saved, AREA, (0, 0), 1.0)
-    assert (w, h, maxi) == (1500, 901, True)
-
-
-def test_r92_position_not_remembered():
-    a = WG.initial_geometry({"w": 1100, "h": 700, "x": 5, "y": 5}, (1920, 0, 2560, 1400), (0, 0), 1.0)
-    assert a[2] == 1920 + (2560 - 1100) // 2 and a[3] == (1400 - 700) // 2     # centred on that work area
-
-
-def test_r92_clamped_to_screen_and_scale():
-    # remembered on a 2560 × 1440 monitor, now 1366 × 728 work area at 100 %
-    w, h, x, y, *_ = WG.initial_geometry({"w": 2400, "h": 1300, "maximized": False}, (0, 0, 1366, 728), (16, 39), 1.0)
-    assert (w, h) == (1350, 689) and x >= 0 and y >= 0
-    # the same at 150 %: logical size fits 1920 × 1032 physical
-    w, h, x, y, *_ = WG.initial_geometry({"w": 2400, "h": 1300}, (0, 0, 1920, 1032), (24, 58), 1.5)
-    assert (w, h) == ((1920 - 24) // 1.5, int((1032 - 58) / 1.5))
-    assert round(w * 1.5) + 24 <= 1920 and round(h * 1.5) + 58 <= 1032
-
-
-def test_r92_minimum_and_small_screen():
-    assert WG.initial_geometry({"w": 300, "h": 200}, AREA, (0, 0), 1.0)[:2] == (1024, 648)
-    w, h, x, y, maxi, mw, mh = WG.initial_geometry(None, (0, 0, 1024, 600), (16, 39), 1.25)
-    assert w <= (1024 - 16) / 1.25 and h <= (600 - 39) / 1.25 and (mw, mh) == (w, h)
-
-
-@pytest.mark.parametrize("bad", [None, 5, "x", [], {"w": "1"}, {"w": 1200}, {"w": True, "h": 700},
-                                 {"w": 50, "h": 700}, {"w": 1e9, "h": 700}])
-def test_r92_damaged_value_gives_default(bad):
-    assert WG.parse_saved(bad) is None
-    assert WG.initial_geometry(bad, AREA, (0, 0), 1.0)[:2] == (1280, 768)
-
-
-def test_r92_settings_key_valid_and_kept_on_reset(tmp_path, monkeypatch):
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    import core.settings as CS
-    importlib.reload(CS)
-    m = CS.SettingsManager([])
-    assert m.get("window") is None
-    m.set("window", {"w": 1300, "h": 800, "maximized": True})
-    m.reset_to_defaults()
-    assert m.get("window") == {"w": 1300, "h": 800, "maximized": True}
-    (tmp_path / "Signature Extractor" / "settings.json").write_text(json.dumps({"window": "big"}))
-    assert CS.SettingsManager([]).get("window") is None
-
-
-# ================================================================== remark 92: real window (X display)
-def _make_app(tmp, window):
-    if not os.environ.get("DISPLAY"):
-        pytest.skip("no X display")
-    os.environ["APPDATA"] = os.environ["USERPROFILE"] = str(tmp)
-    os.environ["LANG"] = "ru_RU.UTF-8"
-    d = tmp / "Signature Extractor"
-    d.mkdir(exist_ok=True)
-    data = {"theme": "light", "language": "ru"}
-    if window is not None:
-        data["window"] = window
-    (d / "settings.json").write_text(json.dumps(data))
-    import core.settings
-    importlib.reload(core.settings)
-    from ui import app as A
-    a = A.App([])
-    pump(a, 300)
-    return a
-
-
-def pump(a, ms):
-    end = time.time() + ms / 1000
-    while time.time() < end:
-        a.root.update()
-        time.sleep(0.01)
-
-
-def _saved(tmp):
-    return json.loads((tmp / "Signature Extractor" / "settings.json").read_text(encoding="utf-8")).get("window")
-
-
-@pytest.fixture
-def env_restore():
-    old = {k: os.environ.get(k) for k in ("APPDATA", "USERPROFILE", "LANG")}
-    yield
-    for k, v in old.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-
-
-def test_ui_r92_size_restored_centred_and_saved_on_close(tmp_path, env_restore):
-    a = _make_app(tmp_path, {"w": 1100, "h": 700, "maximized": False})
-    try:
-        r = a.root
-        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
-        assert (r.winfo_width(), r.winfo_height()) == (1100, 700)
-        assert abs(r.winfo_x() - (sw - 1100) // 2) <= 2 and abs(r.winfo_y() - (sh - 700) // 2) <= 2
-        assert not a.is_maximized()
-        r.geometry("1200x720+3+4")                     # the user resizes and moves the window
-        pump(a, 200)
-    finally:
-        a._on_close()
-    assert _saved(tmp_path) == {"w": 1200, "h": 720, "maximized": False}       # no position saved
-    b = _make_app(tmp_path, _saved(tmp_path))
-    try:
-        r = b.root
-        assert (r.winfo_width(), r.winfo_height()) == (1200, 720)
-        assert abs(r.winfo_x() - (r.winfo_screenwidth() - 1200) // 2) <= 2      # centred again, not +3+4
-    finally:
-        b.root.destroy()
-
-
-def test_ui_r92_too_big_for_screen_is_fitted(tmp_path, env_restore):
-    a = _make_app(tmp_path, {"w": 9000, "h": 6000, "maximized": False})
-    try:
-        r = a.root
-        assert r.winfo_width() <= r.winfo_screenwidth() and r.winfo_height() <= r.winfo_screenheight()
-        assert r.winfo_width() >= 1024 and r.winfo_x() >= 0 and r.winfo_y() >= 0
-    finally:
-        a.root.destroy()
-
-
-def test_ui_r92_maximized_state_kept_with_normal_size(tmp_path, env_restore):
-    a = _make_app(tmp_path, {"w": 1150, "h": 690, "maximized": False})
-    try:
-        a.set_maximized(True)
-        pump(a, 200)
-        assert a.is_maximized()
-    finally:
-        a._on_close()
-    assert _saved(tmp_path) == {"w": 1150, "h": 690, "maximized": True}       # normal size, not the maximized one
-    b = _make_app(tmp_path, _saved(tmp_path))
-    try:
-        assert b.is_maximized()
-        b.set_maximized(False)
-        pump(b, 200)
-        assert not b.is_maximized()
-    finally:
-        b._on_close()
-    assert _saved(tmp_path) == {"w": 1150, "h": 690, "maximized": False}
-
-
-def test_ui_smoke_report(tmp_path, env_restore, monkeypatch):
-    a = _make_app(tmp_path, None)
-    rep = tmp_path / "smoke.json"
-    monkeypatch.setenv("SE_SMOKE_REPORT", str(rep))
-    from ui.smoke import maybe_schedule
-    assert maybe_schedule(a, 10)
-    end = time.time() + 15
-    while not rep.exists() and time.time() < end:
-        try:
-            a.root.update()
-        except Exception:
-            break
-        time.sleep(0.01)
-    data = json.loads(rep.read_text(encoding="utf-8"))
-    assert data["ok"] and data["version"] == "1.0.2" and data["heic"] == [64, 48] and data["frozen"] is False
-    assert _saved(tmp_path) is None                    # the smoke run does not remember a window size
+def test_d7_pytest_not_a_runtime_requirement():
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert "pytest" not in req
+    dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "-r requirements.txt" in dev and re.search(r"^pytest\b", dev, re.M)

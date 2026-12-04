@@ -35,25 +35,25 @@ def make_page():
     return page
 
 
-def test_default_tool_is_none(tmp_path):
+def test_default_tool_is_none(app, tmp_path):
     """Remark 6: screen 2 opens without a tool, and switching to another photo drops the tool."""
-    from tests.ui_helpers import fresh_app, open_photo, pump, signature_sheet
+    from tests.ui_helpers import open_photo, pump, signature_sheet
     paths = [signature_sheet(tmp_path / "a.png"), signature_sheet(tmp_path / "b.png", 30)]
-    with fresh_app(tmp_path / "home") as app:
-        open_photo(app, paths)
-        page = app.process_page
-        assert page.preview.tool is None
-        page.set_tool("eraser")
-        assert page.preview.tool == "eraser" and page.toolbar.eraser.on
-        app.step_photo(1)
-        assert pump(app, until=lambda: app.job is app.batch.items[1], timeout=10)
-        assert page.preview.tool is None and not page.toolbar.eraser.on
-        page.set_tool("frame")
-        app.go_export()
-        assert pump(app, until=lambda: app.page == "export", timeout=10)
-        app.back_to_process()
-        pump(app, 50)
-        assert page.preview.tool is None
+    open_photo(app, paths)
+    page = app.process_page
+    assert page.preview.tool is None
+    page.set_tool("eraser")
+    assert page.preview.tool == "eraser" and page.toolbar.eraser.on
+    app.step_photo(1)
+    assert pump(app, until=lambda: app.job is app.batch.items[1], timeout=10)
+    assert page.preview.tool is None and not page.toolbar.eraser.on
+    page.set_tool("frame")
+    assert pump(app, until=lambda: app.batch.ready_for_export(), timeout=20)
+    app.go_export()
+    assert pump(app, until=lambda: app.page == "export", timeout=10)
+    app.back_to_process()
+    pump(app, 50)
+    assert page.preview.tool is None
 
 
 def test_tool_toggles_on_and_off():

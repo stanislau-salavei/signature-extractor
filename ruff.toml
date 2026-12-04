@@ -1,4 +1,4 @@
-# Remark 130: the lint gate (CI step «Lint» and tests/test_v101.py run ruff with this file).
+# Remark 130: the lint gate (CI step «Lint» and tests/test_code_quality.py run ruff with this file).
 target-version = "py312"
 line-length = 120
 extend-exclude = ["docs"]

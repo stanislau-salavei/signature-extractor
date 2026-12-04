@@ -2,13 +2,17 @@
 import io
 import math
 import os
+import xml.etree.ElementTree as ET
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from core import export as ex
+from core import processing as P
+from tests.i18n_prompt_diff import PRIVATE
 
 
 def make_mask(w=600, h=200, stroke=6):
@@ -533,3 +537,154 @@ def test_write_outputs_error_leaves_no_temp(tmp_path):
         assert (ro / "s.png").read_bytes() == b"old"
     finally:
         ro.chmod(0o700)
+
+
+NS = "{http://www.w3.org/2000/svg}"
+
+
+@pytest.fixture(scope="module")
+def source_r3():
+    m = np.zeros((200, 600), dtype=bool)
+    m[95:105, 40:560] = True                      # 10 px bar
+    m[30:170, 295:305] = True                     # crossing 10 px bar
+    return ex.source_from_mask(m, 300, (20, 30, 120), "X")
+
+
+# ------------------------------------------------------------------ 22: SVG thickness
+def test_svg_defaults():
+    assert ex.DEFAULT_SVG_MODE == "original" and ex.DEFAULT_SVG_LINE_MM == 0.18
+    job = ex.ExportJob(None, ex.SizeChoice.original(), 0.5, (0, 0, 0), 300, ("SVG",))
+    assert job.svg_mode == "original" and job.svg_line_mm == 0.18
+    assert ex.clamp_svg_mode("bogus") == "original" and ex.clamp_svg_mode("stroke") == "stroke"
+
+
+def test_svg_stroke_document_is_centreline_with_stroke(source_r3):
+    job = ex.ExportJob(source_r3, ex.SizeChoice.box(15, 5), 0.5, (27, 42, 138), 600, ("SVG",), svg_mode="stroke",
+                       svg_line_mm=0.25)
+    svg = ex.build_outputs(job)["SVG"].decode()
+    root = ET.fromstring(svg)
+    assert root.get("width") == "15mm" and root.get("height") == "5mm" and root.get("viewBox") == "0 0 15 5"
+    g = root.find(f"{NS}g")
+    assert g.get("fill") == "none" and g.get("stroke") == "#1B2A8A" and g.get("stroke-width") == "0.25"
+    assert g.get("stroke-linecap") == "round" and g.get("stroke-linejoin") == "round"
+    paths = g.findall(f"{NS}path")
+    assert 1 <= len(paths) <= 4                   # two crossing strokes, no outline rings
+    assert not root.findall(f".//{NS}path[@fill]")
+
+
+def test_svg_original_mode_is_filled_outline(source_r3):
+    job = ex.ExportJob(source_r3, ex.SizeChoice.box(15, 5), 0.5, (27, 42, 138), 600, ("SVG",))
+    svg = ex.build_outputs(job)["SVG"].decode()
+    assert 'fill="#1B2A8A"' in svg and "stroke-width" not in svg
+
+
+def test_svg_line_is_separate_from_dxf(source_r3):
+    job = ex.ExportJob(source_r3, ex.SizeChoice.box(15, 5), 0.5, (0, 0, 0), 600, ("SVG", "DXF"), dxf_line_mm=0.5,
+                       svg_mode="stroke", svg_line_mm=0.13)
+    out = ex.build_outputs(job)
+    assert 'stroke-width="0.13"' in out["SVG"].decode()
+    assert b"0.5" in out["DXF"]
+
+
+def test_vector_kb_follows_svg_mode(source_r3):
+    geom = ex.compute_geometry(*source_r3.size_px, source_r3.dpi, ex.SizeChoice.box(15, 5), 0.5)
+    outline, cl = ex.trace_outline(source_r3, geom), ex.trace_centerline(source_r3, geom)
+    a = ex.vector_sizes_kb(outline, cl, (0, 0, 0))["SVG"]
+    b = ex.vector_sizes_kb(outline, cl, (0, 0, 0), svg_mode="stroke")["SVG"]
+    assert a == ex.vector_sizes_kb(outline, None, (0, 0, 0))["SVG"]
+    assert b == ex.estimate_kb(len(ex.svg_stroke_document(cl, (0, 0, 0)).encode()))
+
+
+def test_resolve_svg_mode():
+    assert ex.resolve_svg_mode({}, "stroke") == "stroke"                    # Settings default
+    assert ex.resolve_svg_mode({"svg_mode": "original"}, "stroke") == "original"   # last export wins
+    assert ex.resolve_svg_mode(None, None) == "original"
+    assert ex.resolve_svg_mode({"svg_mode": "bogus"}, "also-bogus") == "original"
+
+
+# ================================================================== 36: DPI
+def test_dpi_choices_and_default():
+    assert ex.DPI_CHOICES == (300, 600, 1200)
+    assert ex.DEFAULT_PNG_DPI == 1200
+
+
+def _src(w=400, h=100, dpi=300.0, has_dpi=True):
+    m = np.zeros((h, w), dtype=bool)
+    m[10:h - 10, 10:w - 10] = True
+    return ex.ExportSource(m, dpi, has_dpi)
+
+
+def test_effective_dpi_caps_only_as_source():
+    s = _src(dpi=300.0)
+    orig = ex.SizeChoice.original()
+    box = ex.size_choice_for_key(ex.SIZE_15X5, [])
+    assert ex.effective_png_dpi(s, orig, 1200) == 300
+    assert ex.effective_png_dpi(s, orig, 300) == 300
+    assert ex.effective_png_dpi(_src(dpi=720.0), orig, 600) == 600
+    assert ex.effective_png_dpi(_src(dpi=720.0), orig, 1200) == 720
+    assert ex.effective_png_dpi(s, box, 1200) == 1200          # box sizes keep the chosen DPI
+    assert ex.dpi_label(287.4) == 287
+
+
+def test_as_source_png_never_upscaled_and_dpi_metadata():
+    s = _src(w=400, h=100, dpi=300.0)
+    job = ex.ExportJob(s, ex.SizeChoice.original(), 0.0, (0, 0, 0), 1200, ("PNG",))
+    data = ex.build_outputs(job)["PNG"]
+    im = Image.open(io.BytesIO(data))
+    assert im.size == (400, 100)                                 # = crop pixels, not 4× upscaled
+    assert round(im.info["dpi"][0]) == 300
+    geom = ex.compute_geometry(400, 100, 300.0, ex.SizeChoice.original(), 0.0)
+    assert abs(geom.file_w_mm - 400 / 300 * 25.4) < 1e-9          # mm unchanged
+
+
+def test_box_png_keeps_chosen_dpi():
+    s = _src(w=400, h=100, dpi=300.0)
+    job = ex.ExportJob(s, ex.size_choice_for_key(ex.SIZE_15X5, []), 0.5, (0, 0, 0), 1200, ("PNG",))
+    im = Image.open(io.BytesIO(ex.build_outputs(job)["PNG"]))
+    assert im.size == (ex.mm_to_px(15, 1200), ex.mm_to_px(5, 1200)) and round(im.info["dpi"][0]) == 1200
+
+
+# ================================================================== 32: SVG thickness default
+def test_resolve_svg_line():
+    assert ex.resolve_svg_line({}, 0.35) == 0.35
+    assert ex.resolve_svg_line({"svg_line_mm": 0.5}, 0.35) == 0.5
+    assert ex.resolve_svg_line(None, None) == ex.DEFAULT_SVG_LINE_MM
+    assert ex.resolve_svg_line({"svg_line_mm": 99}, "x") == ex.DEFAULT_SVG_LINE_MM
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+SAMPLE3 = next((p for p in (ROOT / "tests" / "data" / "sample3.png", PRIVATE / "sample3.png") if p.exists()),
+               ROOT / "tests" / "data" / "sample3.png")
+
+
+needs_sample3 = pytest.mark.skipif(not SAMPLE3.exists(), reason="local test photo (photo 3) not on this machine")
+
+
+def _sample3_source():
+    img, dpi = P.load_image(SAMPLE3)
+    ph = P.prepare_photo(img, dpi, "sample3.png")
+    return ex.source_from_result(P.process(ph, P.ProcessParams()))
+
+
+@needs_sample3
+def test_trace_resolution_never_below_source():
+    src = _sample3_source()
+    sw, sh = src.size_px
+    for key in (ex.SIZE_15X5, ex.SIZE_ORIGINAL):
+        geom = ex.compute_geometry(sw, sh, src.dpi, ex.size_choice_for_key(key, []), 0.5)
+        ppm = ex._trace_resolution(src, geom)
+        assert ppm >= 20.0
+        if key == ex.SIZE_15X5:
+            assert ppm > 40.0          # small target: trace at the source's own px/mm, not downsampled
+
+
+@needs_sample3
+def test_sample3_15x5_centreline_keeps_the_whole_signature():
+    src = _sample3_source()
+    sw, sh = src.size_px
+    geom = ex.compute_geometry(sw, sh, src.dpi, ex.size_choice_for_key(ex.SIZE_15X5, []), 0.5)
+    cl = ex.trace_centerline(src, geom)
+    total = sum(sum(np.hypot(*np.diff(np.array(p), axis=0).T)) for p, _ in cl.paths)
+    assert 33 <= total <= 42 and len(cl.paths) <= 25       # was 7.8 mm in 40 bits before the fix

@@ -8,7 +8,7 @@ Dialog 32 («Доступна новая версия») shows the list under «
 - one change per "- " line, short and user-facing; markdown is shown as plain text;
 - the «Установка» / "Installation" section and the SHA-256 line are never shown in the app.
 If a block or a heading is missing, the dialog shows only the link «Все изменения на GitHub».
-tests/test_remark124.py checks every notes file after v1.0.1.
+tests/test_release_notes.py checks every notes file after v1.0.1.
 This comment block is not shown on GitHub; it can stay or be deleted.
 -->
 <!-- lang:ru -->

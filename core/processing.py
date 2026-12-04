@@ -299,7 +299,7 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
 
 
 def load_image_bytes(data: bytes) -> Tuple[Image.Image, Optional[float]]:
-    """Test hook (remark 106): used only by tests/test_remarks7.py; the clipboard is read with ImageGrab."""
+    """Test hook (remark 106): used only by tests/test_processing.py; the clipboard is read with ImageGrab."""
     heif_available()
     try:
         pil = Image.open(io.BytesIO(data))

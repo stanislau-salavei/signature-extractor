@@ -1,9 +1,12 @@
 """Stage 5: core/updater (no Tk, no real network)."""
 import datetime as dt
 import hashlib
+import http.server
 import io
 import json
+import logging
 import threading
+import time
 
 import pytest
 
@@ -96,3 +99,147 @@ def test_due_once_a_day():
     assert U.due(None, now) and U.due("garbage", now)
     assert not U.due("2026-11-18T01:00:00", now)
     assert U.due("2026-11-17T11:59:00", now)
+
+
+TEST_API = "https://api.github.com/repos/someone/se-update-test/releases/latest"
+
+
+# ================================================================== api_url()
+@pytest.mark.parametrize("raw", [
+    TEST_API, f"  {TEST_API}  ", f'"{TEST_API}"', f"'{TEST_API}'", f"\u201c{TEST_API}\u201d",
+    f"\u00ab{TEST_API}\u00bb", f"\ufeff{TEST_API}", f"\u200b{TEST_API}\u200b", f"\u00a0{TEST_API}\r\n",
+    f'"{TEST_API}" ',
+])
+def test_api_url_trims_quotes_and_invisible(monkeypatch, raw):
+    monkeypatch.setenv(U.API_ENV, raw)
+    assert U.api_url() == TEST_API
+
+
+def test_api_url_unset_or_blank_is_project_without_warning(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    monkeypatch.delenv(U.API_ENV, raising=False)
+    assert U.api_url() == U.API_LATEST
+    monkeypatch.setenv(U.API_ENV, '  ""  ')
+    assert U.api_url() == U.API_LATEST
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+@pytest.mark.parametrize("raw", ["api.github.com/repos/x/y/releases/latest", "file:///etc/passwd",
+                                 "https://api.github.com/repos/x y/releases/latest", "ftp://x"])
+def test_api_url_rejected_is_warned(monkeypatch, caplog, raw):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    monkeypatch.setenv(U.API_ENV, raw)
+    assert U.api_url() == U.API_LATEST
+    w = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(w) == 1 and U.API_ENV in w[0] and repr(raw) in w[0] and U.API_LATEST in w[0]
+
+
+# ================================================================== real HTTP answers
+class _H(http.server.BaseHTTPRequestHandler):
+    routes = {}
+
+    def do_GET(self):
+        code, headers, body = self.routes.get(self.path, (404, {}, b'{"message":"Not Found"}'))
+        self.send_response(code)
+        for k, v in headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture(scope="module")
+def server():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def warnings_of(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_404_from_releases_latest_is_up_to_date(server, caplog):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    url = server + "/repos/o/r/releases/latest"
+    r = U.check_latest("1.0", url)
+    assert r.status == "latest" and r.release is None
+    w = warnings_of(caplog)
+    assert len(w) == 1 and url in w[0] and "404" in w[0]
+
+
+def test_404_elsewhere_stays_offline(server, caplog):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    url = server + "/repos/o/r/releases/tags/v9.9"
+    assert U.check_latest("1.0", url).status == "offline"
+    w = warnings_of(caplog)
+    assert len(w) == 1 and url in w[0] and "HTTPError" in w[0] and "HTTP 404" in w[0]
+
+
+def test_403_rate_limit_logs_reset_time(server, caplog):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    reset = int(time.time()) + 1800
+    _H.routes["/rl/releases/latest"] = (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)},
+                                        b'{"message":"API rate limit exceeded"}')
+    url = server + "/rl/releases/latest"
+    assert U.check_latest("1.0", url).status == "offline"
+    w = warnings_of(caplog)
+    when = dt.datetime.fromtimestamp(reset).astimezone().isoformat(timespec="seconds")
+    assert len(w) == 1 and url in w[0] and "HTTP 403" in w[0] and "remaining 0" in w[0] and when in w[0]
+
+
+def test_500_and_bad_json_and_no_server_are_offline_with_warning(server, caplog):
+    caplog.set_level(logging.DEBUG, logger="core.updater")
+    _H.routes["/e500/releases/latest"] = (500, {}, b"oops")
+    _H.routes["/html/releases/latest"] = (200, {}, b"<html>")
+    assert U.check_latest("1.0", server + "/e500/releases/latest").status == "offline"
+    assert U.check_latest("1.0", server + "/html/releases/latest").status == "offline"
+    assert U.check_latest("1.0", "http://127.0.0.1:1/releases/latest").status == "offline"   # refused
+    w = warnings_of(caplog)
+    assert len(w) == 3
+    assert "HTTP 500" in w[0] and "JSONDecodeError" in w[1] and "URLError" in w[2]
+    assert all("update check http://127.0.0.1" in x for x in w)
+
+
+def test_normal_answer_unchanged(server):
+    rel = {"tag_name": "v1.0.2", "body": "", "assets": [
+        {"name": "SignatureExtractor-1.0.2-setup.exe", "browser_download_url": "https://x/a.exe"},
+        {"name": "SignatureExtractor-1.0.2-setup.exe.sha256", "browser_download_url": "https://x/a.sha"}]}
+    _H.routes["/ok/releases/latest"] = (200, {"Content-Type": "application/json"}, json.dumps(rel).encode())
+    url = server + "/ok/releases/latest"
+    r = U.check_latest("1.0.1", url)
+    assert r.status == "new" and r.release.version == "1.0.2" and r.release.sha_url == "https://x/a.sha"
+    assert U.check_latest("1.0.2", url).status == "latest"
+
+
+# ================================================================== update from the app
+def test_update_installer_flags_d5(tmp_path):
+    from ui import platform_win as PW
+    cmd = PW.installer_command(tmp_path / "SignatureExtractor-1.1-setup.exe")
+    assert cmd[0].endswith("SignatureExtractor-1.1-setup.exe")
+    assert cmd[1:] == ["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS"]
+    assert "/VERYSILENT" not in cmd
+
+
+def test_update_api_env_override(monkeypatch):
+    monkeypatch.delenv(U.API_ENV, raising=False)
+    assert U.api_url() == U.API_LATEST == "https://api.github.com/repos/stanislau-salavei/signature-extractor/releases/latest"
+    test = "https://api.github.com/repos/someone/se-update-test/releases/latest"
+    monkeypatch.setenv(U.API_ENV, test)
+    assert U.api_url() == test
+    monkeypatch.setenv(U.API_ENV, "file:///etc/passwd")
+    assert U.api_url() == U.API_LATEST
+
+
+def test_release_tag_and_asset_names_match_updater():
+    data = {"tag_name": "v1.0.1", "body": "",
+            "assets": [{"name": "SignatureExtractor-1.0.1-setup.exe", "browser_download_url": "https://x/a.exe"},
+                       {"name": "SignatureExtractor-1.0.1-setup.exe.sha256", "browser_download_url": "https://x/a.sha"}]}
+    r = U.parse_release(data)
+    assert r.installer_url == "https://x/a.exe" and r.sha_url == "https://x/a.sha"
+    assert U.is_newer("v1.0.1", "1.0") and U.is_newer("v1.1", "1.0.1") and not U.is_newer("v1.0", "1.0")
