@@ -114,10 +114,10 @@ class ExportPage(SaveFlowMixin, Box):
         return tuple(f for f in ex.ALL_FORMATS if self.formats.get(f))
 
     def custom_sizes(self):
-        return list(self.settings.get("custom_sizes") or [])
+        return [s for s in (self.settings.get("custom_sizes") or []) if isinstance(s, dict)]     # remark 128
 
     def custom_colors(self):
-        return list(self.settings.get("custom_colors") or [])
+        return [c for c in (self.settings.get("custom_colors") or []) if isinstance(c, dict)]    # remark 128
 
     def size_choice(self):
         return ex.size_choice_for_key(self.size_key, self.custom_sizes(), (self.custom_w, self.custom_h))

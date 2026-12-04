@@ -6,6 +6,7 @@ import logging
 import platform
 import subprocess
 import sys
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform.startswith("win")
@@ -154,6 +155,20 @@ def release_instance_mutex() -> None:
 def installer_command(path) -> list:
     """Command line of the downloaded update installer (D5: /SILENT, progress window only)."""
     return [str(path), *INSTALLER_UPDATE_ARGS]
+
+
+def reveal_file(path) -> bool:
+    """Remark 128: Explorer with ``path`` selected (other systems: its folder)."""
+    path = Path(path)
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(f'explorer /select,"{path}"')      # noqa: S602 — a path we created, quoted
+        else:
+            subprocess.Popen(["xdg-open", str(path.parent)])
+        return True
+    except Exception:
+        log.exception("cannot show %s", path)
+        return False
 
 
 def launch_installer(path) -> bool:

@@ -1,8 +1,11 @@
 """Settings file: %APPDATA%\\Signature Extractor\\settings.json (JSON, atomic write).
 
 The installer never touches this file; the uninstaller removes it only when «Удалить настройки» is ticked
-(remark 122).  A missing or damaged file is replaced
-by defaults.  ``name_template`` = None means «language default» («подпись_{имя}» / ``signature_{name}``);
+(remark 122).  A missing file is replaced by defaults.  Remark 128: a file that can't be read (locked by an
+antivirus or a sync client) is retried and, if it still can't be read, never overwritten in this session; a file
+that is really damaged is kept as ``settings.broken-<date>.json`` next to it before the defaults are written
+(``reset_notice`` = that copy, the UI tells the user once); broken entries of the own colours / sizes lists are
+skipped and the rest of the file is kept.  ``name_template`` = None means «language default» («подпись_{имя}» / ``signature_{name}``);
 ``save_folder`` = None is replaced at the start by «Documents\\Подписи» / «Documents\\Signatures» in the language of
 that launch and then stays (remark 83).
 """
@@ -13,8 +16,12 @@ import json
 import locale
 import logging
 import os
+import re
+import shutil
 import sys
 import tempfile
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -160,12 +167,70 @@ def _valid(key: str, value: Any) -> bool:
     return isinstance(value, int) and not flag      # "int"
 
 
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _item_id_ok(v: Any) -> bool:
+    return (isinstance(v, str) and v != "") or (isinstance(v, int) and not isinstance(v, bool))
+
+
+def _number_ok(v: Any, low: float, high: float) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and low < v <= high
+
+
+def valid_custom_color(c: Any) -> bool:
+    """Remark 128: an own colour entry ``{"id", "name", "hex"}`` (export_page.add_color)."""
+    return (isinstance(c, dict) and _item_id_ok(c.get("id")) and isinstance(c.get("hex"), str)
+            and bool(_HEX_COLOR.fullmatch(c["hex"])) and isinstance(c.get("name", ""), str))
+
+
+def valid_custom_size(s: Any) -> bool:
+    """Remark 128: an own size entry ``{"id", "name", "w_mm", "h_mm"}`` (export_page.save_template)."""
+    return (isinstance(s, dict) and _item_id_ok(s.get("id")) and _number_ok(s.get("w_mm"), 0, 10000)
+            and _number_ok(s.get("h_mm"), 0, 10000) and isinstance(s.get("name", ""), str))
+
+
+LIST_ITEM_RULES = {"custom_colors": valid_custom_color, "custom_sizes": valid_custom_size}
+READ_ATTEMPTS = 4                   # remark 128: a locked file is read again (antivirus / OneDrive)
+READ_RETRY_S = 0.25
+
+
 class SettingsManager:
     def __init__(self, argv: Optional[List[str]] = None):
         self.path = get_app_data_dir() / "settings.json"
         self.data: Dict[str, Any] = copy.deepcopy(DEFAULT_SETTINGS)
         self.first_run = False          # test hook (remark 108): no settings.json before this start
+        self.reset_notice: Optional[Path] = None   # remark 128: copy of a damaged file (the UI tells the user)
+        self.read_failed = False        # remark 128: the file exists but couldn't be read — never overwrite it
         self._load(list(argv) if argv is not None else sys.argv[1:])
+
+    def _read_text(self) -> Optional[str]:
+        """The file's text; ``None`` if it still can't be read after :data:`READ_ATTEMPTS` tries."""
+        for attempt in range(READ_ATTEMPTS):
+            try:
+                return self.path.read_bytes().decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise
+            except OSError:
+                log.warning("settings file can't be read (attempt %d of %d)", attempt + 1, READ_ATTEMPTS,
+                            exc_info=attempt == READ_ATTEMPTS - 1)
+                if attempt < READ_ATTEMPTS - 1:
+                    time.sleep(READ_RETRY_S)
+        return None
+
+    def _keep_broken_copy(self) -> Optional[Path]:
+        """Remark 128: ``settings.broken-YYYY-MM-DD_HHMMSS.json`` next to the file (a number is added if taken)."""
+        stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        for n in range(100):
+            dst = self.path.with_name(f"settings.broken-{stamp}{'' if n == 0 else f'-{n}'}.json")
+            if not dst.exists():
+                try:
+                    shutil.copy2(self.path, dst)
+                    return dst
+                except OSError:
+                    log.exception("cannot keep a copy of the damaged settings file")
+                    return None
+        return None
 
     def _load(self, argv: List[str]) -> None:
         if not self.path.exists():
@@ -176,12 +241,22 @@ class SettingsManager:
             self._safe_save()
             return
         try:
-            parsed = json.loads(self.path.read_text(encoding="utf-8"))
+            text = self._read_text()
+        except UnicodeDecodeError:
+            log.warning("settings file is not UTF-8 text", exc_info=True)
+            text = ""                   # damaged
+        if text is None:                # locked / unreadable: defaults for this session, the file stays as it is
+            self.read_failed = True
+            log.warning("settings file can't be read; defaults are used and the file is not overwritten")
+            return
+        try:
+            parsed = json.loads(text)
             if not isinstance(parsed, dict):
                 raise ValueError("settings root is not an object")
             for k in DEFAULT_SETTINGS:
                 if k in parsed and _valid(k, parsed[k]):
                     self.data[k] = parsed[k]
+            dropped = self._drop_broken_items()
             ver = parsed.get("settings_version")
             if not isinstance(ver, int) or ver < SETTINGS_VERSION:
                 ver = ver if isinstance(ver, int) else 1
@@ -194,10 +269,27 @@ class SettingsManager:
                     self._migrate_default_color(parsed)
                 self.data["settings_version"] = SETTINGS_VERSION
                 self._safe_save()
+            elif dropped:
+                self._safe_save()
         except Exception:
             log.warning("settings file damaged, defaults restored", exc_info=True)
+            self.reset_notice = self._keep_broken_copy()
             self.data = copy.deepcopy(DEFAULT_SETTINGS)
             self._safe_save()
+
+    def _drop_broken_items(self) -> int:
+        """Remark 128: entries of the own colours / sizes lists that are not valid are skipped (logged)."""
+        dropped = 0
+        for key, ok in LIST_ITEM_RULES.items():
+            items = self.data.get(key)
+            if not isinstance(items, list):
+                continue
+            good = [it for it in items if ok(it)]
+            if len(good) != len(items):
+                log.warning("settings: %d broken %s entries skipped", len(items) - len(good), key)
+                dropped += len(items) - len(good)
+                self.data[key] = good
+        return dropped
 
     def _migrate_png_dpi(self, parsed: Dict[str, Any]) -> None:
         """Remark 36 (once, v2 → v3): only the no-longer-offered 150 DPI becomes 300 (Settings and the
@@ -227,6 +319,9 @@ class SettingsManager:
             self.data["last_export"] = last
 
     def _safe_save(self) -> None:
+        if self.read_failed:            # remark 128: the existing file couldn't be read, so it is not replaced
+            log.info("settings not saved: the settings file couldn't be read at start")
+            return
         try:
             self.save()
         except OSError:

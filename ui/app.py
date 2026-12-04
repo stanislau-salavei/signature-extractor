@@ -130,6 +130,8 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         self.root.after(1500, self._poll_system_theme)
         self._updates = None
         self.root.after(3000, lambda: self.updates.startup())     # stage 5: silent check, once a day
+        if self.settings.reset_notice is not None:                # remark 128: settings.json was damaged
+            self.root.after(300, self.show_settings_reset_notice)
         self.root.deiconify()
         # CustomTkinter remembers a withdraw() made before the first mainloop() and, on Windows,
         # hides the window again when mainloop() starts (it applies the title-bar colour and then
@@ -591,6 +593,17 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
             then()
 
         # remark 74: «no signature» is the yellow card under the image (process_page.layout), not dialog 30
+
+    def show_settings_reset_notice(self):
+        """Remark 128: «Настройки сброшены» once, «Открыть папку» shows the kept copy in Explorer."""
+        copy = self.settings.reset_notice
+        if copy is None:
+            return
+        self.settings.reset_notice = None
+        t = self.t
+        ContentDialog(self, t("settings_reset.title"), t("settings_reset.body"),
+                      [(t("common.open_folder"), "secondary", lambda: platform_win.reveal_file(copy)),
+                       (t("common.ok"), "primary", None)], width=440)
 
     def show_error_dialog(self, title, body, width=420, retry=None, on_cancel=None):
         if retry:

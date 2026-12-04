@@ -153,7 +153,7 @@ def resolve_color(key: str, custom_colors: Sequence[dict], photo_ink: Optional[S
     if key.startswith(CUSTOM_COLOR_PREFIX):
         cid = key[len(CUSTOM_COLOR_PREFIX):]
         for c in custom_colors:
-            if str(c.get("id")) == cid:
+            if isinstance(c, dict) and str(c.get("id")) == cid:      # remark 128: skip broken entries
                 try:
                     return hex_to_rgb(c.get("hex", ""))
                 except ValueError:
@@ -164,7 +164,7 @@ def resolve_color(key: str, custom_colors: Sequence[dict], photo_ink: Optional[S
 
 def remove_custom_color(custom_colors: List[dict], color_id: str, default_key: str) -> Tuple[List[dict], str]:
     """Delete a user colour; if it was the default, the default becomes «Яркий синий» (remark 126)."""
-    left = [c for c in custom_colors if str(c.get("id")) != str(color_id)]
+    left = [c for c in custom_colors if isinstance(c, dict) and str(c.get("id")) != str(color_id)]
     if default_key == CUSTOM_COLOR_PREFIX + str(color_id):
         default_key = DEFAULT_COLOR_KEY
     return left, default_key
@@ -172,7 +172,7 @@ def remove_custom_color(custom_colors: List[dict], color_id: str, default_key: s
 
 def remove_custom_size(custom_sizes: List[dict], size_id: str, default_key: str) -> Tuple[List[dict], str]:
     """Delete a saved template; if it was the default, «15 × 5 мм» is default again."""
-    left = [s for s in custom_sizes if str(s.get("id")) != str(size_id)]
+    left = [s for s in custom_sizes if isinstance(s, dict) and str(s.get("id")) != str(size_id)]
     if default_key == TEMPLATE_PREFIX + str(size_id):
         default_key = SIZE_15X5
     return left, default_key
@@ -212,7 +212,7 @@ def size_choice_for_key(key: str, custom_sizes: Sequence[dict], custom_wh: Tuple
     if key.startswith(TEMPLATE_PREFIX):
         sid = key[len(TEMPLATE_PREFIX):]
         for s in custom_sizes:
-            if str(s.get("id")) == sid:
+            if isinstance(s, dict) and str(s.get("id")) == sid:      # remark 128: skip broken entries
                 try:
                     return SizeChoice.box(float(s["w_mm"]), float(s["h_mm"]))
                 except (KeyError, TypeError, ValueError):

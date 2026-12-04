@@ -121,7 +121,9 @@ class ContentDialog(Popup):
         self.rows = list(rows or [])[:8]   # long lists are cut to 8 rows (window height)
         self.button_w = getattr(self, "button_w", None)   # fixed width → buttons right-aligned
         self.widgets: List[tk.Widget] = []
-        self.cv.bind("<Return>", lambda e: self._activate(0))
+        # Enter = the blue (primary) button; the first one if none is blue (remark 128: «Открыть папку» | «ОК»)
+        self.enter_index = next((i for i, b in enumerate(self.buttons_spec) if b[1] in ("primary", "danger")), 0)
+        self.cv.bind("<Return>", lambda e: self._activate(self.enter_index))
         self.render()
         self.root.bind("<Configure>", self._on_resize, add="+")
 
