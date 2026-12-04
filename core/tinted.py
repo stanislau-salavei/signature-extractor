@@ -8,7 +8,7 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from core.processing import _components, long_lines
+from core.auto_frame import _components, long_lines
 
 PAPER_TINT_C = 20.0      # paper chroma (Lab) from which the paper counts as tinted; white paper ≤ 7, yellow 38–49
 MIN_GAP = 5.0            # the two groups along the tint direction must be this far apart

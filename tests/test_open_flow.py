@@ -3,7 +3,7 @@ files that are skipped or too large, and damaged files inside a batch."""
 import pytest
 from PIL import Image, ImageDraw
 
-from core import processing as P
+from core import image_io
 from tests.ui_helpers import current_dialog, fresh_app, pump
 
 PAPER, BLUE = (236, 232, 222), (30, 50, 150)
@@ -172,7 +172,7 @@ def test_only_non_photos_show_the_open_error(app):
 
 
 def test_a_file_over_50_mb_is_named_on_screen1(app, monkeypatch):
-    monkeypatch.setattr(P, "MAX_FILE_BYTES", 1000)
+    monkeypatch.setattr(image_io, "MAX_FILE_BYTES", 1000)
     app.open_paths([app.photo_a])
     pump(app, 50)
     assert current_dialog() is None and app.page == "import"
@@ -181,10 +181,10 @@ def test_a_file_over_50_mb_is_named_on_screen1(app, monkeypatch):
 
 
 def test_the_too_large_message_goes_away_on_the_next_open(app, monkeypatch):
-    monkeypatch.setattr(P, "MAX_FILE_BYTES", 1000)
+    monkeypatch.setattr(image_io, "MAX_FILE_BYTES", 1000)
     app.open_paths([app.photo_a])
     assert app.import_page.error_text
-    monkeypatch.setattr(P, "MAX_FILE_BYTES", 50 * 1024 * 1024)
+    monkeypatch.setattr(image_io, "MAX_FILE_BYTES", 50 * 1024 * 1024)
     app.open_paths([app.photo_a])
     assert app.import_page.error_text == ""
     assert _on_screen2(app)
