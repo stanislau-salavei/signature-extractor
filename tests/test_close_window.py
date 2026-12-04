@@ -122,13 +122,13 @@ def test_update_install_asks_before_the_installer_starts(app, closed, tmp_path):
     up.quit = lambda: closed.append("quit")
     exe = tmp_path / "SignatureExtractor-9.9-setup.exe"
     exe.write_bytes(b"MZ")
-    up._downloaded((exe, True), None)
+    up._downloaded((exe, True, "ok"), None)          # (path, sha ok, signature: remark 129)
     pump(app, 30)
     assert started == [] and current_dialog().title == "Закрыть без сохранения?"
     current_dialog()._activate(1)                     # «Отмена»: no installer, the app stays
     pump(app, 30)
     assert started == [] and closed == []
-    up._downloaded((exe, True), None)
+    up._downloaded((exe, True, "ok"), None)          # (path, sha ok, signature: remark 129)
     pump(app, 30)
     current_dialog()._activate(0)                     # «Закрыть»: installer, then quit
     pump(app, 30)
@@ -143,7 +143,7 @@ def test_update_install_without_unsaved_work_starts_at_once(app, closed, tmp_pat
     up.launcher = lambda p: started.append(p) or True
     up.quit = lambda: closed.append("quit")
     exe = tmp_path / "SignatureExtractor-9.9-setup.exe"
-    up._downloaded((exe, True), None)
+    up._downloaded((exe, True, "ok"), None)          # (path, sha ok, signature: remark 129)
     assert started == [exe] and closed == ["quit"] and current_dialog() is None
 
 
