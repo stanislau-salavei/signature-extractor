@@ -300,6 +300,26 @@ def test_release_notes_v101():
     assert not re.search(r"\b[0-9a-f]{64}\b", t)
     assert "AI" not in t.replace("AutoCAD", "")
 
+
+def test_release_notes_v102():
+    """1.0.2: the first notes with the language markers that dialog 32 reads (remark 124)."""
+    from core import release_notes as RN
+    t = (ROOT / "docs" / "release_notes" / "v1.0.2.md").read_text(encoding="utf-8")
+    assert t.startswith("<!-- lang:ru -->\n## Извлечение подписи 1.0.2\n")
+    assert "<!-- lang:en -->\n## Signature Extractor 1.0.2\n" in t
+    assert re.findall(r"<!--.*?-->", t, re.S) == ["<!-- lang:ru -->", "<!-- lang:en -->"]   # no draft marker
+    assert "SignatureExtractor-1.0.2-setup.exe" in t and "SmartScreen" in t
+    assert not re.search(r"\b[0-9a-f]{64}\b", t)
+    assert not re.search(r"(?i)remark|замечани|mockup|макет", t)       # user language, no internal numbers
+    body = t + "\n\nSHA-256 (SignatureExtractor-1.0.2-setup.exe): `" + "a" * 64 + "`\n"    # as the workflow adds it
+    ru, en = RN.changes(body, "ru"), RN.changes(body, "en")
+    assert len(ru) == len(en) == 5
+    assert ru[0].startswith("Кнопки поворота фото на 90°") and en[0].startswith("Buttons to rotate the photo by 90°")
+    assert any("«Яркий синий»" in x for x in ru) and any('"Bright blue"' in x for x in en)
+    assert not any(re.search(r"[A-Za-z]{4,}", x.replace("Ctrl", "").replace("Shift", "").replace("GitHub", ""))
+                   for x in ru)                                            # the RU block only
+    assert all("setup.exe" not in x and "SHA" not in x for x in ru + en)
+
 # ================================================================== update from the app
 def test_update_installer_flags_d5(tmp_path):
     from ui import platform_win as PW
