@@ -38,22 +38,20 @@ jobs:
       PYTHONUTF8: "1"
       SE_NO_UPDATE_CHECK: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
-          python-version: "3.12"
+          python-version: "3.12.10"     # remark 133: exact version (the one 1.0.2 was built with)
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-            packaging/requirements-build.txt
-            packaging/constraints-win.txt
+          cache-dependency-path: packaging/requirements-win.lock
 
       - name: Install dependencies
+        # remark 133: exact versions with SHA-256 hashes (packaging/requirements-win.lock, from constraints-win.txt);
+        # pip refuses any file whose hash differs and installs nothing that is not listed
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt -r packaging/requirements-build.txt -c packaging/constraints-win.txt
+          python -m pip install --require-hashes --no-deps -r packaging/requirements-win.lock
+          python -m pip check
           pip list
 
       - name: Lint (ruff, remark 130)
@@ -66,15 +64,21 @@ jobs:
 
       - name: Inno Setup
         shell: pwsh
+        env:
+          INNO_VERSION: "6.7.1"     # remark 133: the compiler version is fixed (preinstalled on the runner, else from Chocolatey)
         run: |
-          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          function Find-Iscc { @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+          function Inno-Version($p) { if ($p) { (((Get-Item $p).VersionInfo.ProductVersion -replace '[^0-9.]', '') -split '\.')[0..2] -join '.' } }
+          $iscc = Find-Iscc
+          if ((Inno-Version $iscc) -ne $env:INNO_VERSION) {
+            "Inno Setup on the runner: $(Inno-Version $iscc); installing $env:INNO_VERSION"
+            choco install innosetup --version $env:INNO_VERSION -y --force --no-progress
+            $iscc = Find-Iscc
           }
           if (-not $iscc) { throw "ISCC.exe not found" }
+          if ((Inno-Version $iscc) -ne $env:INNO_VERSION) { throw "Inno Setup $(Inno-Version $iscc) != $env:INNO_VERSION" }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "Inno Setup: $iscc"
+          "Inno Setup $(Inno-Version $iscc): $iscc"
 
       - name: Build (PyInstaller onedir + installer + SHA-256)
         id: build
@@ -129,7 +133,7 @@ jobs:
           if ($bad.Count -gt 0) { throw "excluded files are in the build" }
           if (-not (Get-ChildItem $int -Recurse -File -Filter "_pi_heif*")) { throw "pi_heif is not in the build" }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: SignatureExtractor-${{ steps.build.outputs.version }}-setup
           path: |
@@ -147,7 +151,7 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer_screenshots.ps1 -Setup "dist\${{ steps.build.outputs.installer }}" -OutDir installer-screenshots
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: "!startsWith(github.ref, 'refs/tags/v')"
         continue-on-error: true
         with:
@@ -164,8 +168,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: SignatureExtractor-${{ needs.build.outputs.version }}-setup
           path: out

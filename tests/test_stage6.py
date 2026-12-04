@@ -272,7 +272,7 @@ def test_spec_onedir_icon_no_upx_no_ai():
 def test_workflow_builds_on_windows_and_only_drafts():
     t = WF.read_text(encoding="utf-8")
     assert "runs-on: windows-latest" in t and "workflow_dispatch:" in t and "pull_request:" in t
-    assert "python packaging/build.py" in t and "actions/upload-artifact@v4" in t
+    assert "python packaging/build.py" in t and "actions/upload-artifact@" in t      # pinned to a commit (remark 133)
     assert "SE_SMOKE_REPORT" in t
     creates = [l for l in t.splitlines() if "gh release" in l]
     assert creates and all("--draft" in l for l in creates if "create" in l)

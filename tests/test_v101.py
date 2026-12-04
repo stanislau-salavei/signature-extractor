@@ -44,7 +44,7 @@ def test_r94_constraints_pin_every_requirement():
                 name = re.split(r"[<>=!~ ]", line)[0].lower().replace("_", "-")
                 assert name in pins, (f, name)
     wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
-    assert "-c packaging/constraints-win.txt" in wf and "-r requirements-dev.txt" in wf
+    assert "--require-hashes --no-deps -r packaging/requirements-win.lock" in wf     # remark 133 (tests/test_build_pins.py)
 
 
 # ================================================================== 98, 104, 105: smaller build; D7, D8
