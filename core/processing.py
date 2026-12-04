@@ -68,6 +68,11 @@ class ImageLoadError(Exception):
     """File is damaged or is not a supported image (dialog 29)."""
 
 
+class ProcessingError(Exception):
+    """Remark 131: the photo was read, but processing it failed (``args[0]`` = file name, the cause is chained).
+    Shown as «Не удалось обработать фото «…»», not as a damaged file."""
+
+
 # --------------------------------------------------------------------------- inputs
 def is_supported_image(path: Path) -> bool:
     return Path(path).suffix.lower() in SUPPORTED_EXT

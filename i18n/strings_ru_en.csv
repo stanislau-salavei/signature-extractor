@@ -174,8 +174,12 @@ dialog.apply_all.body,14,Настройки панели этого фото б�
 dialog.apply_all.ok,14,Применить,Apply,Remark 38 (2026-11-18): Primary (blue) button of dialog.apply_all.
 errors.open.title,29,Не удалось открыть файл,Can't open the file,
 errors.open.body,29,"Файл «{file}» повреждён или не относится к поддерживаемым форматам JPG, PNG, BMP, TIFF, WebP и HEIC","“{file}” is damaged or isn't a supported format (JPG, PNG, BMP, TIFF, WebP, or HEIC)",
+errors.process.body,29,Не удалось обработать фото «{file}». Попробуйте другое фото или сообщите об ошибке.,Couldn't process the photo “{file}”. Try another photo or report the problem.,"Remark 131 (2026-12-04): the photo was read, but processing it failed (an error in the app, not a damaged file). Same window as errors.open.body (title errors.open.title, button common.ok)."
 errors.save.title,31,Не удалось сохранить файлы,Couldn't save the files,
 errors.save.body,31,Папка недоступна или защищена от записи,The folder isn't available or is read-only,
+errors.save.busy,31,Файл «{file}» открыт в другой программе. Закройте его и повторите.,The file “{file}” is open in another program. Close it and try again.,Remark 131 (2026-12-04): saving over a file that another program keeps open. Same window as errors.save.body (Повторить / Отмена).
+errors.save.no_space,31,Недостаточно места на диске. Освободите место или выберите другую папку.,There isn't enough space on the disk. Free up some space or choose another folder.,Remark 131 (2026-12-04): the disk is full. Same window as errors.save.body.
+errors.save.no_access,31,Нет доступа к папке. Выберите другую папку.,You don't have access to the folder. Choose another folder.,Remark 131 (2026-12-04): the folder can't be created or written. Same window as errors.save.body. errors.save.body stays for any other error.
 errors.retry,31,Повторить,Try again,Error dialog button. Same Russian as process.tool.redo (Redo). Approved 2026-11-15.
 errors.clipboard.title,—,Не удалось вставить изображение,Can't paste the image,"Ctrl+V when the clipboard has no image (stage 2: clear error, no crash). Approved 2026-11-17."
 errors.clipboard.body,—,В буфере обмена нет изображения,There's no image on the clipboard,Body for errors.clipboard.title. Approved 2026-11-17.

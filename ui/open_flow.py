@@ -110,8 +110,11 @@ class OpenFlowMixin:
 
         def work():
             img, dpi, name = loader()
-            photo = P.prepare_photo(img, dpi, name)
-            res = P.process(photo, params)
+            try:                         # remark 131: the file was read; a failure now is not a damaged file
+                photo = P.prepare_photo(img, dpi, name)
+                res = P.process(photo, params)
+            except Exception as exc:
+                raise P.ProcessingError(name) from exc
             return photo, res
 
         self.worker.submit("process", work, self._loaded, self._load_failed)
@@ -124,8 +127,16 @@ class OpenFlowMixin:
 
     def _load_failed(self, exc):
         self.go_home()
-        name = exc.args[0] if isinstance(exc, P.ImageLoadError) and exc.args else "?"
-        self.show_error_dialog(self.t("errors.open.title"), self.t("errors.open.body", file=name), width=460)
+        self.show_error_dialog(self.t("errors.open.title"), self.open_error_body(exc), width=460)
+
+    def open_error_body(self, exc, name: str = "?") -> str:
+        """Remark 131: «Не удалось обработать фото «…»» when the photo was read but processing failed,
+        «Файл «…» повреждён…» when the file itself could not be read."""
+        if isinstance(exc, (P.ImageLoadError, P.ProcessingError)) and exc.args:
+            name = exc.args[0]
+        if isinstance(exc, P.ProcessingError):
+            return self.t("errors.process.body", file=name)
+        return self.t("errors.open.body", file=name)
 
     def process_job(self, job: Job, background: bool = False, on_first: bool = False):
         """Run the pipeline for ``job``'s current state on the worker (latest request per photo wins)."""
@@ -177,14 +188,14 @@ class OpenFlowMixin:
             log.error("processing failed: %s", exc)
             return
         if not isinstance(exc, (P.ImageLoadError, OSError, ValueError)):
-            log.error("processing failed for %s: %s", job.name, exc)
+            log.error("processing failed for %s: %s", job.name, exc, exc_info=exc)
         # a damaged file inside a batch leaves the batch; dialog 29 names the first one
         was_current = job is self.job
         nxt = b.remove(job)
         if not self._load_error_shown and Popup.current is None:
             self._load_error_shown = True
-            self.root.after(1, lambda: self.show_error_dialog(self.t("errors.open.title"),
-                                                              self.t("errors.open.body", file=job.name), width=460))
+            body = self.open_error_body(exc, job.name)                  # remark 131
+            self.root.after(1, lambda: self.show_error_dialog(self.t("errors.open.title"), body, width=460))
         if on_first:
             self._start_first()
             return

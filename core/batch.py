@@ -440,8 +440,12 @@ def process_job(job: Job, state: EditState, photo: Optional[P.Photo]):
         if job.path is None:
             raise P.ImageLoadError(job.name)
         img, dpi = P.load_image(job.path)
-        photo = P.prepare_photo(img, dpi, job.path.name)
-    photo = R.oriented_photo(photo, state.rotation)      # remark 123: on top of the EXIF orientation
-    res = P.process(photo, state.params, state.frame, state.eraser)
-    thumb = make_thumbnail(photo, res)
+    try:                                                 # remark 131: a read photo that fails here is not «damaged»
+        if photo is None:
+            photo = P.prepare_photo(img, dpi, job.path.name)
+        photo = R.oriented_photo(photo, state.rotation)      # remark 123: on top of the EXIF orientation
+        res = P.process(photo, state.params, state.frame, state.eraser)
+        thumb = make_thumbnail(photo, res)
+    except Exception as exc:
+        raise P.ProcessingError(job.name) from exc
     return photo, res, thumb

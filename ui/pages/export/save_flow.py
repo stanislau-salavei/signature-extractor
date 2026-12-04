@@ -180,7 +180,7 @@ class SaveFlowMixin:
             self.app.mark_save_failed()
             log.error("save failed: %s", exc)
             self.bar.layout(0, self.lh - ACTION_BAR_H, self.lw)
-            self.app.show_error_dialog(self.app.t("errors.save.title"), self.app.t("errors.save.body"),
+            self.app.show_error_dialog(self.app.t("errors.save.title"), self.save_error_body(exc),
                                        retry=lambda: self.start_write(folder, base, fmts))
         self.app.worker.submit("save", work, ok, fail)
 
@@ -285,15 +285,28 @@ class SaveFlowMixin:
                 log.error("cannot write %s: %s", base, exc)
                 rest = pairs[k:]
                 self.bar.redraw()
-                self._save_error(lambda rest=rest: self._write_pairs(job, rest, outputs))   # retry from the failed file
+                self._save_error(lambda rest=rest: self._write_pairs(job, rest, outputs), exc)   # retry from the failed file
                 return
         self.bar.redraw()
         self.after(1, self._save_next)
 
-    def _save_error(self, retry):
+    def _save_error(self, retry, exc=None):
         t = self.app.t
-        self.app.show_error_dialog(t("errors.save.title"), t("errors.save.body"), retry=retry,
+        self.app.show_error_dialog(t("errors.save.title"), self.save_error_body(exc), retry=retry,
                                    on_cancel=self.cancel_batch_save)
+
+    def save_error_body(self, exc) -> str:
+        """Remark 131: the reason — the file is open in another program, the disk is full, no access to the
+        folder; anything else keeps the general text."""
+        t = self.app.t
+        kind = getattr(exc, "kind", None)
+        if kind == "busy":
+            return t("errors.save.busy", file=exc.path.name)
+        if kind == "no_space":
+            return t("errors.save.no_space")
+        if kind == "no_access":
+            return t("errors.save.no_access")
+        return t("errors.save.body")
 
     def cancel_batch_save(self):
         """«Отмена» (17) or «Отмена» in 31: stop; «Готово» state with the files really written."""

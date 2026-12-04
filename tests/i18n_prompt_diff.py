@@ -34,6 +34,8 @@ ADDED = {
     "update.current", "update.changes_title", "update.all_changes",
     # (127) closing with unsaved signatures; (128) the settings file was damaged
     "dialog.close.title", "dialog.close.body", "settings_reset.title", "settings_reset.body",
+    # (131) the reason in the open / save error windows
+    "errors.process.body", "errors.save.busy", "errors.save.no_space", "errors.save.no_access",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

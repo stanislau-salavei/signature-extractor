@@ -17,6 +17,7 @@ Sizing rules (stage_3.md):
 
 from __future__ import annotations
 
+import errno
 import io
 import logging
 import math
@@ -800,10 +801,41 @@ def build_outputs(job: ExportJob, outline: Optional[TracedOutline] = None,
     return out
 
 
+class SaveFailed(OSError):
+    """Remark 131: why a file could not be written — ``kind`` is "busy" (the file is open in another program),
+    "no_space" (the disk is full) or "no_access" (the folder can't be written); ``path`` = the file."""
+
+    def __init__(self, kind: str, path: Path, cause: OSError):
+        super().__init__(cause.errno, f"{kind}: {cause}")
+        self.kind, self.path, self.cause = kind, Path(path), cause
+
+
+_DISK_FULL_WINERRORS = (39, 112)         # ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
+_BUSY_WINERRORS = (5, 32, 33)            # access denied on an existing file, sharing / lock violation
+
+
+def _disk_full(exc: OSError) -> bool:
+    return getattr(exc, "winerror", None) in _DISK_FULL_WINERRORS or exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+
+
+def classify_save_error(exc: OSError, stage: str, path: Path) -> SaveFailed:
+    """``stage`` = "folder" (creating it), "write" (the temp file) or "replace" (over the target)."""
+    if isinstance(exc, SaveFailed):
+        return exc
+    if _disk_full(exc):
+        return SaveFailed("no_space", path, exc)
+    if stage == "replace" and (isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in _BUSY_WINERRORS):
+        return SaveFailed("busy", path, exc)       # the temp file was written, so the folder itself is writable
+    return SaveFailed("no_access", path, exc)
+
+
 def write_outputs(folder: Path, base: str, outputs: dict) -> List[Path]:
-    """Atomic-ish write: temp file in the same folder, then os.replace."""
+    """Atomic-ish write: temp file in the same folder, then os.replace.  Errors are :class:`SaveFailed`."""
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise classify_save_error(exc, "folder", folder) from exc
     written = []
     for fmt in ALL_FORMATS:
         if fmt not in outputs:
@@ -811,9 +843,13 @@ def write_outputs(folder: Path, base: str, outputs: dict) -> List[Path]:
         target = folder / f"{base}.{fmt.lower()}"
         tmp = folder / f".{base}.{fmt.lower()}.tmp"
         try:
+            stage = "write"
             with open(tmp, "wb") as f:
                 f.write(outputs[fmt])
+            stage = "replace"
             os.replace(tmp, target)
+        except OSError as exc:
+            raise classify_save_error(exc, stage, target) from exc
         finally:
             if tmp.exists():
                 try:
