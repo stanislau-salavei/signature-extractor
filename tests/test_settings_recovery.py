@@ -160,6 +160,8 @@ def test_notice_in_english_and_enter_is_ok(tmp_path, monkeypatch):
         assert pump(app, until=lambda: current_dialog() is not None, timeout=5)
         dlg = current_dialog()
         assert dlg.title == "Settings were reset" and [b[0] for b in dlg.buttons_spec] == ["Open folder", "OK"]
+        dlg.cv.focus_force()
+        pump(app, 30)
         dlg.cv.event_generate("<Return>")
         pump(app, 30)
         assert current_dialog() is None

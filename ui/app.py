@@ -124,6 +124,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         self._setup_dnd()
         ctk.ScalingTracker.add_widget(self._on_scaling, self.root)
         self._worker_polling = False
+        self._close_waiting = False          # remark 127: × pressed while saving, closing after the save
         self.worker.on_submit = self._start_worker_poll     # remark 118 (audit B14): poll only while tasks run
         if self.worker.busy():
             self._start_worker_poll()
@@ -303,12 +304,47 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
             log.warning("save_window_state: Exception caught", exc_info=True)
 
     def _on_close(self):
+        """× / Alt+F4 (remark 127: asks first when processed signatures are not saved)."""
+        self.confirm_close(self._close_now)
+
+    def _close_now(self):
         self.save_window_state()
         try:
             self.worker.cancel("process")
         except Exception:
             log.warning("App._on_close: Exception caught", exc_info=True)
         self.root.destroy()
+
+    def save_in_progress(self) -> bool:
+        """A batch (17) or a single save (screen 3) is being written."""
+        return bool(self.saving or (self.export_page is not None and getattr(self.export_page, "_saving", False)))
+
+    def confirm_close(self, then):
+        """Remark 127: while files are written, wait for the end of the save; with unsaved processed signatures
+        (screens 2–3) ask «Закрыть без сохранения?» («Закрыть» blue, «Отмена»); otherwise run ``then`` at once."""
+        if self._close_waiting:
+            return
+        if self.save_in_progress():
+            self._close_waiting = True
+
+            def wait():
+                if self.save_in_progress():
+                    self.root.after(100, wait)
+                    return
+                self._close_waiting = False
+                self.confirm_close(then)
+            self.root.after(100, wait)
+            return
+        if not self.has_unsaved():
+            then()
+            return
+        if getattr(Popup.current, "close_question", False):
+            return                                   # already asking
+        Popup.close_current()
+        t = self.t
+        dlg = ContentDialog(self, t("dialog.close.title"), t("dialog.close.body"),
+                            [(t("common.close"), "primary", then), (t("common.cancel"), "secondary", None)])
+        dlg.close_question = True
 
     # ------------------------------------------------------------------ layout
     def _on_configure(self, e):

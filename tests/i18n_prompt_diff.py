@@ -26,11 +26,14 @@ CHANGED = {
     "help.batch.all_text": "78, 123", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
     "dialog.apply_all.body": "85", "issue.body": "88", "help.start.how2": "123", "help.process.frame3": "123",
 }
-# rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32
+# rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
+# (127–131): see below
 ADDED = {
     "process.tool.rotate_left", "process.tool.rotate_right", "help.process.rotate_title", "help.process.rotate",
     "help.process.rotate_exif", "help.process.rotate_undo",
     "update.current", "update.changes_title", "update.all_changes",
+    # (127) closing with unsaved signatures; (128) the settings file was damaged
+    "dialog.close.title", "dialog.close.body", "settings_reset.title", "settings_reset.body",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

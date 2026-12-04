@@ -179,7 +179,12 @@ class UpdateController:
         if not ok:
             ContentDialog(app, t("update.damaged"), "", [(t("common.ok"), "primary", None)], width=420)
             return
+        # remark 127: unsaved processed signatures → «Закрыть без сохранения?» before the installer starts
+        self.app.confirm_close(lambda: self._install(path))
+
+    def _install(self, path):
+        t = self.app.t
         if self.launcher(path):
             self.quit()
         else:
-            ContentDialog(app, t("update.download_failed"), "", [(t("common.ok"), "primary", None)], width=420)
+            ContentDialog(self.app, t("update.download_failed"), "", [(t("common.ok"), "primary", None)], width=420)
