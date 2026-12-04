@@ -81,9 +81,10 @@ def test_saved_if_exists_choice_is_kept(settings_mod, tmp_path):
 
 def test_reset_keeps_own_sizes_and_colours(settings_mod):
     s = settings_mod.SettingsManager([])
-    sizes = [{"name": "Мой", "w": 30, "h": 9}]
+    sizes = [{"id": "s1", "name": "Мой", "w_mm": 30, "h_mm": 9}]      # the shapes the app writes (remark 128)
+    colors = [{"id": "c1", "name": "Синий", "hex": "#102030"}]
     s.set("custom_sizes", sizes)
-    s.set("custom_colors", [[1, 2, 3]])
+    s.set("custom_colors", colors)
     s.set("last_export", {"formats": ["SVG"]})
     s.set("theme", "dark")
     s.set("language", "en")
@@ -91,7 +92,7 @@ def test_reset_keeps_own_sizes_and_colours(settings_mod):
     s.set("crop_margin_mm", 3.0)
     s.reset_to_defaults()
     d = settings_mod.DEFAULT_SETTINGS
-    assert s.get("custom_sizes") == sizes and s.get("custom_colors") == [[1, 2, 3]]
+    assert s.get("custom_sizes") == sizes and s.get("custom_colors") == colors
     assert s.get("last_export") == {} and s.get("theme") == d["theme"] and s.get("language") == d["language"]
     assert s.get("if_exists") == "ask" and s.get("crop_margin_mm") == d["crop_margin_mm"]
     s2 = settings_mod.SettingsManager([])                 # saved to disk
