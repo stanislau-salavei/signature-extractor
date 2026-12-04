@@ -57,10 +57,11 @@ jobs:
       - name: Lint (ruff, remark 130)
         run: |
           ruff check .
-          python -m pytest -q tests/test_v101.py -k "ruff_clean or zip_strict or lazy_imports"
+          python -m pytest -q tests/test_code_quality.py -k "ruff_clean or zip_strict or lazy_imports"
 
       - name: Unit tests without UI
-        run: python -m pytest -q tests/test_stage6.py tests/test_updater.py -k "not ui_"
+        # remark 137: the tests are grouped by module (packaging, updater, window size) instead of by stage
+        run: python -m pytest -q tests/test_packaging.py tests/test_updater.py tests/test_window_geom.py -k "not ui_"
 
       - name: Inno Setup
         shell: pwsh
