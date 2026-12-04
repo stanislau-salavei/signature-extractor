@@ -257,7 +257,7 @@ class _Film(Control):
             if s.badge_kind(job) == "warn":   # «!» 13 px on the yellow badge (Semibold: weight 700 is not used)
                 self.create_text(S(x + TILE - 14), S(RING + 14.5), text="!", font=F(13, "semibold"),
                                  fill=Theme.c("badge_warn_text"), anchor="center")
-        for k, (ax, ay, aw, ah) in self._arrow_rects().items():
+        for k, (ax, ay, _aw, _ah) in self._arrow_rects().items():
             hov = self.hot == (k,)
             self.put_cached(ax - 6, ay - 6, ("strip_arrow", k, hov, Theme.mode), lambda k=k, hov=hov: _arrow_image(k, hov))
 

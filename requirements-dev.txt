@@ -1,3 +1,4 @@
 # Signature Extractor — tests (remark 118 / audit D7: pytest is not a runtime dependency)
 -r requirements.txt
 pytest>=7.0
+ruff>=0.6                # remark 130: lint gate (ruff.toml), also run by tests/test_v101.py

@@ -678,7 +678,7 @@ class Preview(Box):
             return
         if hit[0] == "seg":
             _, segs = self.seg_rects()
-            for i, (sx, sy, sw, sh, _) in enumerate(segs):
+            for i, (sx, _sy, sw, _sh, _) in enumerate(segs):
                 if sx <= x <= sx + sw + 2:
                     self.set_bg_mode(i)
                     break

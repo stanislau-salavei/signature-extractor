@@ -7,7 +7,6 @@ import dataclasses
 import inspect
 import json
 import logging
-import os
 import sys
 import threading
 import time
@@ -15,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 from core import processing as P
 

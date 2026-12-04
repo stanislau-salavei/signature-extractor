@@ -149,7 +149,7 @@ def test_a8_a9_a10_ruff_clean():
     import subprocess
     ruff = shutil.which("ruff") or str(Path(__import__("sys").executable).with_name("ruff"))
     if not Path(ruff).exists():
-        pytest.skip("ruff is not installed")
+        pytest.fail("ruff is required for this test: pip install -r requirements-dev.txt (remark 130)")
     r = subprocess.run([ruff, "check", "--no-cache", "--select", "F401,F841,B023,SIM222,RUF034", "core", "ui"],
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
@@ -395,7 +395,7 @@ def test_b9_zip_strict():
     import sys
     ruff = shutil.which("ruff") or str(Path(sys.executable).with_name("ruff"))
     if not Path(ruff).exists():
-        pytest.skip("ruff not installed")
+        pytest.fail("ruff is required for this test: pip install -r requirements-dev.txt (remark 130)")
     r = subprocess.run([ruff, "check", "--select", "B905", "--output-format", "concise", "core", "ui"], cwd=ROOT,
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
@@ -488,7 +488,7 @@ def test_r114_lazy_imports_only_heavy_platform_or_cycles():
     import sys
     ruff = shutil.which("ruff") or str(Path(sys.executable).with_name("ruff"))
     if not Path(ruff).exists():
-        pytest.skip("ruff not installed")
+        pytest.fail("ruff is required for this test: pip install -r requirements-dev.txt (remark 130)")
     r = subprocess.run([ruff, "check", "--no-cache", "--preview", "--select", "PLC0415", "--output-format", "concise",
                         "core", "ui"], cwd=ROOT, capture_output=True, text=True)
     allowed = ("potrace", "ezdxf", "pi_heif", "ui.updates", "ctypes", "winreg", "darkdetect", "PIL",

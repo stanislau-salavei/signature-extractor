@@ -4,7 +4,6 @@ Mockups /workspace/mockups/update_notes/32n_update_notes*.png; metrics /workspac
 The published bodies of v1.0 and v1.0.1 (``gh release view … --json body``) are in tests/fixtures/release_notes."""
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 

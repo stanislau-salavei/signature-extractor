@@ -3,7 +3,6 @@ import io
 import math
 import os
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -268,7 +267,7 @@ def test_outline_stays_inside_file(outline):
 
 def test_chord_step(outline):
     polys = ex.outline_polygons(outline, 0.05)
-    steps = [math.dist(a, b) for p in polys for a, b in zip(p, p[1:])]
+    steps = [math.dist(a, b) for p in polys for a, b in zip(p, p[1:], strict=False)]
     assert np.percentile(steps, 95) <= 0.1
 
 
@@ -347,7 +346,7 @@ def test_centerline_keeps_real_branches():
     m[96:104, 10:190] = True              # «+»: two long strokes crossing
     m[10:190, 96:104] = True
     paths = centerline_paths(m)
-    total = sum(math.dist(a, b) for pts, _ in paths for a, b in zip(pts, pts[1:]))
+    total = sum(math.dist(a, b) for pts, _ in paths for a, b in zip(pts, pts[1:], strict=False))
     assert total > 300                    # ≈ 2 × 170 px of centreline
     assert 2 <= len(paths) <= 4
 
@@ -376,7 +375,7 @@ def test_centerline_shallow_crossing_has_no_bridge(dy):
     assert len(paths) == 2
     for pts, closed in paths:
         assert not closed
-        length = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+        length = sum(math.dist(p, q) for p, q in zip(pts, pts[1:], strict=False))
         assert length > 480                                  # each path is a whole stroke
         seg = min((a, b), key=lambda s: _dist_to_segment(pts[0], *s))
         assert max(_dist_to_segment(p, *seg) for p in pts) < 6   # stays on its own stroke
@@ -389,7 +388,7 @@ def test_centerline_shallow_merge_rung_is_dropped():
     b = ((20, 250), (580, 130))
     paths = centerline_paths(_line_mask(400, 600, [a, b], th=16))
     assert len(paths) == 2
-    assert all(sum(math.dist(p, q) for p, q in zip(pts, pts[1:])) > 480 for pts, _ in paths)
+    assert all(sum(math.dist(p, q) for p, q in zip(pts, pts[1:], strict=False)) > 480 for pts, _ in paths)
 
 
 def test_centerline_branch_at_clear_angle_is_kept():
@@ -399,7 +398,7 @@ def test_centerline_branch_at_clear_angle_is_kept():
     b = ((170, 210), (420, 380))
     paths = centerline_paths(_line_mask(420, 460, [a, b]))
     assert len(paths) == 2
-    longest = max(paths, key=lambda pp: sum(math.dist(p, q) for p, q in zip(pp[0], pp[0][1:])))
+    longest = max(paths, key=lambda pp: sum(math.dist(p, q) for p, q in zip(pp[0], pp[0][1:], strict=False)))
     other = [pp for pp in paths if pp is not longest][0][0]
     assert max(_dist_to_segment(p, *a) for p in longest[0]) < 6
     assert min(_dist_to_segment(p, *a) for p in (other[0], other[-1])) < 8   # branch touches the stroke
@@ -439,11 +438,11 @@ def test_svg_stroke_width_matches_source(source):
     area = 0.0
     for poly in ex.outline_polygons(outline):
         a = 0.0
-        for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1], strict=False):
             a += x1 * y2 - x2 * y1
         area += abs(a) / 2
     cl = ex.trace_centerline(source, geom)
-    length = sum(math.dist(a, b) for pts, _ in cl.paths for a, b in zip(pts, pts[1:]))
+    length = sum(math.dist(a, b) for pts, _ in cl.paths for a, b in zip(pts, pts[1:], strict=False))
     width = area / length
     assert width == pytest.approx(6 / 300 * 25.4, rel=0.15)
 

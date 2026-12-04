@@ -161,7 +161,7 @@ def skeleton_graph(sk: np.ndarray):
             path.append(cur)
             visited.add(cur)
 
-    for n, (k, cluster) in nodes.items():
+    for n, (_k, cluster) in nodes.items():
         for p in cluster:
             for q in _neighbours(sk, p):
                 if q in node_of:

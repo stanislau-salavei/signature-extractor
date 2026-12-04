@@ -570,7 +570,7 @@ class SettingsPage(Box):
         elif c is self.c_lang:
             self._right(c, [(self.lang_combo, self.lang_combo.natural_width(), 32)], cw)
         elif c is self.c_formats:
-            for i, (code, (row, _)) in enumerate(self.fmt_rows.items()):
+            for i, (_code, (row, _)) in enumerate(self.fmt_rows.items()):
                 if c.is_open:
                     row.geom(51, CARD_H + 49 * i + 7 - 1 + 1, cw - 51 - 17, 35)
                 else:

@@ -1,0 +1,12 @@
+# Remark 130: the lint gate (CI step «Lint» and tests/test_v101.py run ruff with this file).
+target-version = "py312"
+line-length = 120
+extend-exclude = ["docs"]
+
+[lint]
+# pyflakes + syntax errors + bugbear, and the two rules the audit asked for (remarks 113–114)
+select = ["E9", "F", "B", "SIM222", "RUF034"]
+
+[lint.per-file-ignores]
+# pytest fixtures are "redefined" as test arguments by design
+"tests/*" = ["F811"]

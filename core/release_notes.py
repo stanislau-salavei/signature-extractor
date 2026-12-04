@@ -50,7 +50,7 @@ def _blocks(text: str) -> dict:
             cur.append(line)
     parts.append("\n".join(cur))
     parts = [p for p in parts if p.strip()]
-    return {lang: p for lang, p in zip(("ru", "en"), parts)}
+    return {lang: p for lang, p in zip(("ru", "en"), parts, strict=False)}
 
 
 def _heading(line: str) -> Optional[str]:

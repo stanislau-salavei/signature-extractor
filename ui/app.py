@@ -331,7 +331,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         body_h = h - HEADER_H
         pages = {"import": self.import_page, "busy": self.import_page,
                  "process": self.process_page, "export": self.export_page}
-        for name, pg in (("import", self.import_page), ("process", self.process_page), ("export", self.export_page)):
+        for _name, pg in (("import", self.import_page), ("process", self.process_page), ("export", self.export_page)):
             if pg is None:
                 continue
             if pg is pages[self.page]:

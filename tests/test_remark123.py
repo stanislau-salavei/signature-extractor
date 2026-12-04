@@ -2,7 +2,6 @@
 frame and the eraser turn with the photo, one undo step, «Сбросить к авто» back to 0°, per photo only
 («Применить настройки ко всем» does not copy it), export of the turned photo, Ctrl+R / Ctrl+Shift+R."""
 import csv
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,9 +69,9 @@ def test_turn_strokes_match_the_turned_eraser_mask(turns):
     r = np.rot90(m, -turns) > 127
     # cv2 anti-aliasing is not exactly symmetric under a transpose: a few edge pixels may differ
     assert np.count_nonzero((mt > 127) != r) <= 0.01 * np.count_nonzero(r)
-    assert all(s.radius == o.radius for s, o in zip(turned, strokes))
+    assert all(s.radius == o.radius for s, o in zip(turned, strokes, strict=False))
     back = R.turn_strokes(turned, (tw, th), 4 - turns)
-    assert all(np.allclose(s.points, o.points) for s, o in zip(back, strokes))
+    assert all(np.allclose(s.points, o.points) for s, o in zip(back, strokes, strict=False))
 
 
 def test_angles_and_sizes():

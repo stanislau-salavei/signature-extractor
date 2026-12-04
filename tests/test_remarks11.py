@@ -228,7 +228,6 @@ def test_r86_strip_bar_widens_and_narrows(app, many):
 
 
 def test_r86_strip_bar_arrows_track_and_drag(app, many):
-    from ui.widgets import scroll as SC
     from ui.widgets.batch import PITCH
     if app.batch is None or len(app.batch.items) != 18:
         _open(app, [many])

@@ -478,7 +478,6 @@ def _check_popup(app, combo, name):
     try:
         assert isinstance(p, ListPopup), name
         W = app.width()
-        labels = [l for l in combo.items if l]
         sw = {i: c for i in range(len(combo.items)) if combo.swatch_fn and (c := combo.swatch_fn(i))}
         need = ListPopup.needed_width(combo.items, sw, p.content_h > p.ph)
         assert p.pw >= combo.lw + 8 - 0.01, name
@@ -495,7 +494,6 @@ def _check_popup(app, combo, name):
 
 @pytest.mark.parametrize("lang", ["ru", "en"])
 def test_all_dropdowns_fit(app, lang):
-    from ui.theme import text_width
     app.set_language_pref(lang)
     app.settings.set("custom_colors", [{"id": "1", "name": "Очень длинное название своего цвета для проверки ширины",
                                         "hex": "#123456"}])

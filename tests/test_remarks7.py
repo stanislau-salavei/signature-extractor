@@ -175,7 +175,6 @@ def test_r48_busy_background():
     im = _photo()
     d = ImageDraw.Draw(im)
     _signature(d)
-    rng = np.random.default_rng(3)
     for x in range(160, 640, 40):           # remark 68: only fragments > 1 mm² count (15 px ≈ 1.4 mm²)
         for y in range(385, 545, 40):
             d.ellipse((x, y, x + 15, y + 15), fill=BLUE)

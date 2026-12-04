@@ -1,7 +1,6 @@
 """Remarks 72–76 (2026-11-18): ink-coloured ruling is removed (72), tinted (yellow) paper and table forms (73),
 one photo with no signature shows the yellow card under the image instead of dialog 30 (74), and the colour
 clustering is repeatable (76). Remark 75 (AI) stays postponed."""
-import os
 from pathlib import Path
 
 import cv2
