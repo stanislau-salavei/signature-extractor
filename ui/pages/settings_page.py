@@ -560,97 +560,111 @@ class SettingsPage(Box):
             wd.geom(x, (head - hh) / 2, ww, hh)
             x -= 12
 
+    # remark 136: one method per card that lays out more than its header row; the order of the table is
+    # the order of the former if / elif chain (the same attributes are looked up in the same order)
+    _CARD_LAYOUTS = (
+        ("c_theme", "_layout_theme"),
+        ("c_lang", (("lang_combo", 32),)),
+        ("c_formats", "_layout_formats"),
+        ("c_svg", "_layout_svg"),
+        ("c_sizes", "_layout_sizes"),
+        ("c_dxf", (("dxf_line_box", 32),)),
+        ("c_margin", (("margin_box", 32),)),
+        ("c_color", "_layout_colors"),
+        ("c_dpi", (("dpi_combo", 32),)),
+        ("c_folder", (("btn_open", 32), ("btn_change", 32))),
+        ("c_name", (("name_box", 32),)),
+        ("c_exists", (("exists_combo", 32),)),
+        ("c_about", "_layout_about"),
+        ("c_reset", (("btn_reset", 32),)),
+        ("c_upd", (("upd_toggle", 20), ("btn_check", 32))),
+    )
+
     def _layout_card(self, c, cw):
-        if c is self.c_theme:
-            for i, r in enumerate(self.theme_radios):
-                if c.is_open:
-                    r.geom(51, CARD_H + 6 + 34 * i, cw - 51 - 17, 34)
-                else:
-                    r.hide()
-        elif c is self.c_lang:
-            self._right(c, [(self.lang_combo, self.lang_combo.natural_width(), 32)], cw)
-        elif c is self.c_formats:
-            for i, (_code, (row, _)) in enumerate(self.fmt_rows.items()):
-                if c.is_open:
-                    row.geom(51, CARD_H + 49 * i + 7 - 1 + 1, cw - 51 - 17, 35)
-                else:
-                    row.hide()
-            c.extra_draw = self._draw_format_dividers
-            c.redraw()
-        elif c is self.c_svg:
-            self._right(c, [(self.svg_combo, self.svg_combo.natural_width(), 32)], cw)
-            if self._svg_mode() == "stroke":
-                bw = self.svg_line_box.natural_width()
-                self.svg_line_box.geom(cw - 17 - bw, CARD_H + (SVG_LINE_ROW_H - 32) / 2, bw, 32)
-            else:
-                self.svg_line_box.hide()
-            c.extra_draw = self._draw_svg_line_row
-            c.redraw()
-        elif c is self.c_sizes:
-            n = len(self._size_options())
-            for i, b in enumerate(self.size_more):
-                if c.is_open and i < n:
-                    b.geom(cw - 38, CARD_H + 4 + SIZE_ROW_H * i + (SIZE_ROW_H - 28) / 2, 28, 28)
-                else:
-                    b.hide()
+        for card, how in self._CARD_LAYOUTS:
+            if c is getattr(self, card):
+                if isinstance(how, str):
+                    getattr(self, how)(c, cw)
+                else:          # only controls in the header row, placed right to left
+                    pairs = [(getattr(self, name), h) for name, h in how]
+                    self._right(c, [(wd, wd.natural_width(), h) for wd, h in pairs], cw)
+                return
+
+    def _layout_theme(self, c, cw):
+        for i, r in enumerate(self.theme_radios):
             if c.is_open:
-                bw = self.btn_add_size.natural_width()
-                self.btn_add_size.geom(51, CARD_H + 4 + SIZE_ROW_H * n + 11, bw, SIZE_BTN_H)
+                r.geom(51, CARD_H + 6 + 34 * i, cw - 51 - 17, 34)
             else:
-                self.btn_add_size.hide()
-            c.extra_draw = self._draw_size_rows
-            c.redraw()
-        elif c is self.c_dxf:
-            self._right(c, [(self.dxf_line_box, self.dxf_line_box.natural_width(), 32)], cw)
-        elif c is self.c_margin:
-            self._right(c, [(self.margin_box, self.margin_box.natural_width(), 32)], cw)
-        elif c is self.c_color:
-            n = len(self._color_items())
-            for i, b in enumerate(self.color_more):
-                if c.is_open and i < n:
-                    b.geom(cw - 38, CARD_H + 2 + COLOR_ROW_H * i + (COLOR_ROW_H - 28) / 2, 28, 28)
-                else:
-                    b.hide()
+                r.hide()
+
+    def _layout_formats(self, c, cw):
+        for i, (_code, (row, _)) in enumerate(self.fmt_rows.items()):
             if c.is_open:
-                bw = self.btn_add_color.natural_width()
-                self.btn_add_color.geom(51, CARD_H + 2 + COLOR_ROW_H * n + 8, bw, SIZE_BTN_H)
+                row.geom(51, CARD_H + 49 * i + 7 - 1 + 1, cw - 51 - 17, 35)
             else:
-                self.btn_add_color.hide()
-            c.extra_draw = self._draw_color_rows
+                row.hide()
+        c.extra_draw = self._draw_format_dividers
+        c.redraw()
+
+    def _layout_svg(self, c, cw):
+        self._right(c, [(self.svg_combo, self.svg_combo.natural_width(), 32)], cw)
+        if self._svg_mode() == "stroke":
+            bw = self.svg_line_box.natural_width()
+            self.svg_line_box.geom(cw - 17 - bw, CARD_H + (SVG_LINE_ROW_H - 32) / 2, bw, 32)
+        else:
+            self.svg_line_box.hide()
+        c.extra_draw = self._draw_svg_line_row
+        c.redraw()
+
+    def _layout_sizes(self, c, cw):
+        n = len(self._size_options())
+        for i, b in enumerate(self.size_more):
+            if c.is_open and i < n:
+                b.geom(cw - 38, CARD_H + 4 + SIZE_ROW_H * i + (SIZE_ROW_H - 28) / 2, 28, 28)
+            else:
+                b.hide()
+        if c.is_open:
+            bw = self.btn_add_size.natural_width()
+            self.btn_add_size.geom(51, CARD_H + 4 + SIZE_ROW_H * n + 11, bw, SIZE_BTN_H)
+        else:
+            self.btn_add_size.hide()
+        c.extra_draw = self._draw_size_rows
+        c.redraw()
+
+    def _layout_colors(self, c, cw):
+        n = len(self._color_items())
+        for i, b in enumerate(self.color_more):
+            if c.is_open and i < n:
+                b.geom(cw - 38, CARD_H + 2 + COLOR_ROW_H * i + (COLOR_ROW_H - 28) / 2, 28, 28)
+            else:
+                b.hide()
+        if c.is_open:
+            bw = self.btn_add_color.natural_width()
+            self.btn_add_color.geom(51, CARD_H + 2 + COLOR_ROW_H * n + 8, bw, SIZE_BTN_H)
+        else:
+            self.btn_add_color.hide()
+        c.extra_draw = self._draw_color_rows
+        c.redraw()
+
+    def _layout_about(self, c, cw):
+        if c.is_open:
+            top = CARD_H - 1 + 1 + 8
+            self.about_body.geom(63, top, cw - 63 - 17, 36)
+            y = top + 36 + 2
+            for link, _ in self.about_links:
+                link.geom(63, y, link.natural_width(), 40)
+                y += 42
+            lab_w = text_width(self.app.t("settings.license"), 12.5)
+            self.about_body.redraw()
+            self.license_link.geom(63 + lab_w + 5.4, y, self.license_link.natural_width(), 40)
+            self._lic_y = y
+            c.extra_draw = self._draw_license_label
             c.redraw()
-        elif c is self.c_dpi:
-            self._right(c, [(self.dpi_combo, self.dpi_combo.natural_width(), 32)], cw)
-        elif c is self.c_folder:
-            self._right(c, [(self.btn_open, self.btn_open.natural_width(), 32),
-                            (self.btn_change, self.btn_change.natural_width(), 32)], cw)
-        elif c is self.c_name:
-            self._right(c, [(self.name_box, self.name_box.natural_width(), 32)], cw)
-        elif c is self.c_exists:
-            self._right(c, [(self.exists_combo, self.exists_combo.natural_width(), 32)], cw)
-        elif c is self.c_about:
-            if c.is_open:
-                top = CARD_H - 1 + 1 + 8
-                self.about_body.geom(63, top, cw - 63 - 17, 36)
-                y = top + 36 + 2
-                for link, _ in self.about_links:
-                    link.geom(63, y, link.natural_width(), 40)
-                    y += 42
-                lab_w = text_width(self.app.t("settings.license"), 12.5)
-                self.about_body.redraw()
-                self.license_link.geom(63 + lab_w + 5.4, y, self.license_link.natural_width(), 40)
-                self._lic_y = y
-                c.extra_draw = self._draw_license_label
-                c.redraw()
-            else:
-                self.about_body.hide()
-                for link, _ in self.about_links:
-                    link.hide()
-                self.license_link.hide()
-        elif c is self.c_reset:
-            self._right(c, [(self.btn_reset, self.btn_reset.natural_width(), 32)], cw)
-        elif c is self.c_upd:
-            self._right(c, [(self.upd_toggle, self.upd_toggle.natural_width(), 20),
-                            (self.btn_check, self.btn_check.natural_width(), 32)], cw)
+        else:
+            self.about_body.hide()
+            for link, _ in self.about_links:
+                link.hide()
+            self.license_link.hide()
 
     # Items drawn on the card canvas itself go through SCard.extra_draw: the card clears its
     # canvas on every hover redraw, so anything drawn from outside (the «Лицензия» label,
