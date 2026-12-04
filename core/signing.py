@@ -15,9 +15,12 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import BinaryIO, Iterable, Optional, Tuple, Union
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------------------------------------
 # PLACEHOLDER — not a key.  Replace with the public key printed by
@@ -157,7 +160,8 @@ def verify(public: bytes, message, signature: bytes) -> bool:
     try:
         A = _decompress(public)
         R = _decompress(signature[:32])
-    except SignatureError:
+    except SignatureError as exc:
+        log.debug("signature rejected: %s", exc)
         return False
     s = int.from_bytes(signature[32:], "little")
     if s >= L:
@@ -189,7 +193,8 @@ def embedded_key(text: str = None) -> Optional[bytes]:
     text = UPDATE_PUBLIC_KEY if text is None else text
     try:
         return unb64(text, 32)
-    except SignatureError:
+    except SignatureError as exc:
+        log.debug("no embedded update key (%s); signatures are not checked", exc)
         return None
 
 
