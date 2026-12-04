@@ -6,16 +6,11 @@ import os
 import subprocess
 import sys
 import webbrowser
-from dataclasses import replace
 from pathlib import Path
-from tkinter import filedialog
-from typing import List, Sequence
+from typing import Sequence
 
 import customtkinter as ctk
 
-from core import processing as P
-from core import rotation as R
-from core import window_geom as WG
 
 # Job / EditState live in core.batch since stage 4 (one class for a single photo and a batch item)
 from core.batch import LOADED_MAX, Batch, EditState, Job  # noqa: F401  (re-exported for tests)
@@ -31,6 +26,8 @@ from ui import gfx, platform_win
 from ui.dialogs.about import AboutDialog
 from ui.dialogs.content import ContentDialog
 from ui.dialogs.formats_help import HelpWindow
+from ui.batch_flow import BatchFlowMixin
+from ui.edit_flow import EditFlowMixin
 from ui.focus import FocusManager
 from ui.keys import KeysMixin
 from ui.open_flow import OpenFlowMixin
@@ -44,12 +41,11 @@ from ui.shell import Header
 from ui.theme import HEADER_H, Fonts, Scale, Theme
 from ui.widgets.base import Registry, Tooltip
 from ui.widgets.overlay import MenuItem, MenuPopup, Popup, TooltipLayer, widget_rect
+from ui.window_state import CLIENT_H, CLIENT_W, MIN_H, MIN_W, WindowStateMixin  # noqa: F401  (ui.app.* names)
 
 log = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-CLIENT_W, CLIENT_H = 1280, 768      # 1280 × 800 together with the 32 px title bar (mockups)
-MIN_W, MIN_H = 1024, 648            # 1024 × 680 window
 
 
 try:
@@ -77,7 +73,7 @@ def _state(name: str, doc: str = ""):
     return property(lambda self: getattr(self.state, name), lambda self, v: setattr(self.state, name, v), doc=doc)
 
 
-class App(KeysMixin, OpenFlowMixin, ReportMixin):
+class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMixin, ReportMixin):
     VERSION_STR = VERSION
     job = _state("job", "current photo")
     batch = _state("batch", "stage 4: folder / several files")
@@ -238,115 +234,6 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         Popup.close_current()
         Registry.refresh_all()
         self.layout()
-
-    # ------------------------------------------------------------------ window size (remark 92)
-    def _window_scale(self) -> float:
-        try:
-            return float(ctk.ScalingTracker.get_window_scaling(self.root)) or 1.0
-        except Exception:
-            log.warning("_window_scale: Exception caught", exc_info=True)   # remark 115
-            return 1.0
-
-    def _apply_initial_geometry(self):
-        """Size and maximized state from the last launch; the position is not remembered — centred in the
-        work area; a size larger than the current screen is reduced to fit."""
-        scale = self._window_scale()
-        w, h, x, y, maxi, mw, mh = WG.initial_geometry(
-            self.settings.get("window"), platform_win.work_area(self.root), platform_win.frame_extra(self.root),
-            scale, (CLIENT_W, CLIENT_H), (MIN_W, MIN_H))
-        self.root.minsize(mw, mh)
-        self.root.geometry(f"{w}x{h}+{x}+{y}")
-        self._normal_size = (w, h)
-        self._start_maximized = maxi
-        self._was_maximized = maxi
-
-    def is_maximized(self) -> bool:
-        try:
-            if sys.platform.startswith("win"):
-                return self.root.state() == "zoomed"
-            # X11 (development only): without a window manager the attribute may not be applied
-            return bool(int(self.root.attributes("-zoomed"))) or bool(getattr(self, "_x11_zoomed", False))
-        except Exception:
-            log.debug("is_maximized: Exception caught", exc_info=True)
-            return False
-
-    def set_maximized(self, on: bool):
-        try:
-            if sys.platform.startswith("win"):
-                self.root.state("zoomed" if on else "normal")
-            else:
-                self._x11_zoomed = bool(on)
-                self.root.attributes("-zoomed", bool(on))
-        except Exception:
-            log.warning("set_maximized: Exception caught", exc_info=True)
-        self._was_maximized = bool(on)
-
-    def _track_window(self, e):
-        try:
-            st = self.root.state()
-        except Exception:
-            log.debug("_track_window: Exception caught", exc_info=True)
-            return
-        if st not in ("normal", "zoomed"):           # minimized: keep what was known before
-            return
-        maxi = self.is_maximized()
-        self._was_maximized = maxi
-        if not maxi and e.width > 1 and e.height > 1:
-            sc = self._window_scale()
-            self._normal_size = (e.width / sc, e.height / sc)
-
-    def save_window_state(self):
-        """Remember the normal size and the maximized flag (logical px) in settings.json."""
-        try:
-            w, h = getattr(self, "_normal_size", (CLIENT_W, CLIENT_H))
-            val = WG.to_saved(w, h, getattr(self, "_was_maximized", False))
-            if self.settings.get("window") != val:
-                self.settings.set("window", val)
-        except Exception:
-            log.warning("save_window_state: Exception caught", exc_info=True)
-
-    def _on_close(self):
-        """× / Alt+F4 (remark 127: asks first when processed signatures are not saved)."""
-        self.confirm_close(self._close_now)
-
-    def _close_now(self):
-        self.save_window_state()
-        try:
-            self.worker.cancel("process")
-        except Exception:
-            log.warning("App._on_close: Exception caught", exc_info=True)
-        self.root.destroy()
-
-    def save_in_progress(self) -> bool:
-        """A batch (17) or a single save (screen 3) is being written."""
-        return bool(self.saving or (self.export_page is not None and getattr(self.export_page, "_saving", False)))
-
-    def confirm_close(self, then):
-        """Remark 127: while files are written, wait for the end of the save; with unsaved processed signatures
-        (screens 2–3) ask «Закрыть без сохранения?» («Закрыть» blue, «Отмена»); otherwise run ``then`` at once."""
-        if self._close_waiting:
-            return
-        if self.save_in_progress():
-            self._close_waiting = True
-
-            def wait():
-                if self.save_in_progress():
-                    self.root.after(100, wait)
-                    return
-                self._close_waiting = False
-                self.confirm_close(then)
-            self.root.after(100, wait)
-            return
-        if not self.has_unsaved():
-            then()
-            return
-        if getattr(Popup.current, "close_question", False):
-            return                                   # already asking
-        Popup.close_current()
-        t = self.t
-        dlg = ContentDialog(self, t("dialog.close.title"), t("dialog.close.body"),
-                            [(t("common.close"), "primary", then), (t("common.cancel"), "secondary", None)])
-        dlg.close_question = True
 
     # ------------------------------------------------------------------ layout
     def _on_configure(self, e):
@@ -676,271 +563,6 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         self.job = None
         if not keep_error:
             self.import_page.clear_error()
-        self.show_page("import")
-
-    # ------------------------------------------------------------------ batch (stage 4)
-    def reset_batch(self):
-        for j in self.state.clear_batch():
-            self.worker.cancel(f"job:{j.id}")
-
-    def start_batch(self, batch: Batch):
-        """Screen 03 while the first photo is processed, then screen 2; the rest runs in the background."""
-        self.reset_batch()
-        self.batch = batch
-        self.job = None
-        self.show_page("busy")
-        self._start_first()
-
-    def _start_first(self):
-        b = self.batch
-        if b is None:
-            return
-        if not b.items:
-            self.go_home()
-            return
-        first = b.items[0]
-        b.index = 0
-        self.process_job(first, on_first=True)
-
-    def _touch(self, job: Job):
-        for old in self.state.touch(job):
-            old.unload()
-
-    def step_photo(self, d: int):
-        if self.batch is not None:
-            self.select_photo(self.batch.index + d)
-
-    def select_photo(self, i: int):
-        b = self.batch
-        if b is None or self.saving or not b.items:
-            return
-        i = max(0, min(i, len(b.items) - 1))
-        if i == b.index and self.job is b.current:
-            return
-        b.select(i)
-        self._switch_to(b.current)
-
-    def _switch_to(self, job: Job):
-        self.job = job
-        self._touch(job)
-        if not job.loaded or job.busy:
-            self.process_job(job)
-        if self.page == "process" and self.process_page:
-            self.process_page.on_switch()
-        elif self.page == "export" and self.export_page:
-            self.export_page.on_switch()
-        self.update_header()
-
-    def on_batch_changed(self, result_for_current=False, coalesce=False):
-        if coalesce:
-            # background results arrive in bursts: one relayout per ~60 ms is enough for the strip and bars
-            if getattr(self, "_bc_after", None) is None:
-                self._bc_after = self.root.after(60, self._batch_changed_now)
-            return
-        if self.page == "process" and self.process_page:
-            if result_for_current:
-                self.process_page.on_result()
-            else:
-                self.process_page.on_batch_changed()
-        elif self.page == "export" and self.export_page:
-            self.export_page.on_batch_changed()
-        self.update_header()
-
-    def _batch_changed_now(self):
-        self._bc_after = None
-        if self.batch is not None:
-            self.on_batch_changed()
-
-    def show_next_attention(self):
-        if self.batch is not None:
-            i = self.batch.next_attention()
-            if i is not None:
-                self.select_photo(i)
-
-    def ask_remove_photo(self):
-        """«Убрать» → dialog 15."""
-        if self.batch is None or self.job is None or self.saving:
-            return
-        job = self.job
-        ContentDialog(self, self.t("batch.remove_title"), self.t("batch.remove_body", file=job.name),
-                      [(self.t("common.remove"), "primary", lambda: self.remove_photo(job)),
-                       (self.t("common.cancel"), "secondary", None)], width=420)
-
-    def remove_photo(self, job: Job):
-        b = self.batch
-        if b is None:
-            return
-        self.worker.cancel(f"job:{job.id}")
-        self.state.forget(job)
-        nxt = b.remove(job)
-        job.unload()
-        if nxt is None:            # decision 9: the last photo removed → clean screen 1
-            self.go_home()
-            return
-        self._switch_to(nxt)
-        self.on_batch_changed()
-
-    def add_photos_dialog(self):
-        """«Добавить» (screen 2 of a batch): multi-file picker, photos join the current batch."""
-        if self.batch is None or self.saving:
-            return
-        exts = " ".join("*" + e for e in sorted(P.SUPPORTED_EXT))
-        names = filedialog.askopenfilenames(parent=self.root, title=self.t("common.add"),
-                                            filetypes=[(self.t("menu.open_file"), exts)])
-        if isinstance(names, str):
-            names = self.root.tk.splitlist(names)
-        if names:
-            self.add_photos([Path(n) for n in names])
-
-    def add_photos(self, paths: List[Path]):
-        b = self.batch
-        if b is None:
-            return
-        scan = P.scan_inputs(paths)
-        added = b.add(scan.photos)
-        b.add_skipped(scan.too_large)
-        for j in added:
-            self.process_job(j, background=True)
-        self.on_batch_changed()
-        if scan.skipped_other:
-            ContentDialog(self, self.t("import.skipped_title"),
-                          self.tn("import.skipped_body", len(scan.skipped_other), photos=len(added)),
-                          [(self.t("common.got_it"), "primary", None)], width=440)
-
-    def apply_to_all(self):
-        """«Применить настройки ко всем» (remark 38): asks first (dialog like «О программе», blue «Применить» +
-        «Отмена», Esc = «Отмена»), then the current photo's right-panel settings go to every other photo."""
-        b, job = self.batch, self.job
-        if b is None or job is None or self.saving:
-            return
-        others = len(b) - 1
-        ContentDialog(self, self.t("dialog.apply_all.title"), self.tn("dialog.apply_all.body", others),
-                      [(self.t("dialog.apply_all.ok"), "primary", self._apply_to_all_now),
-                       (self.t("common.cancel"), "secondary", None)], width=440, esc_index=1)
-
-    def _apply_to_all_now(self):
-        b, job = self.batch, self.job
-        if b is None or job is None or self.saving:
-            return
-        for j in b.apply_params_to_all(job.state.params, source=job):
-            self.process_job(j, background=True)
-        self.on_batch_changed()
-
-    def close_skipped_bar(self):
-        if self.batch is not None:
-            self.batch.skipped_closed = True
-            self.on_batch_changed()
-
-    def show_skipped_list(self):
-        """«Подробнее» → 47."""
-        if self.batch is None:
-            return
-        files = self.batch.skipped_large
-        rows = []
-        for f in files:
-            try:
-                size = self.t("batch.file_size", size=self.fmt_num(P.file_size_mb(f), 0))
-            except OSError:
-                log.debug("App.show_skipped_list: OSError caught", exc_info=True)   # remark 81
-                size = ""
-            rows.append((f.name, size))
-        ContentDialog(self, self.tn("batch.skipped_large_title", len(files)), self.t("batch.skipped_large_body"),
-                      [(self.t("common.close"), "primary", None)], width=440, rows=rows)
-
-    def can_export(self) -> bool:
-        return self.state.can_export()
-
-    # ------------------------------------------------------------------ editing (screen 2)
-    def edit(self, **changes):
-        """Apply a change to the current photo, push it to the history and reprocess."""
-        if not self.job:
-            return
-        st = self.job.state
-        params = st.params
-        pchanges = {k: v for k, v in changes.items() if k in P.ProcessParams.__dataclass_fields__}
-        if pchanges:
-            params = replace(params, **pchanges)
-        new = replace(st, params=params, frame=changes.get("frame", st.frame), eraser=changes.get("eraser", st.eraser),
-                      rotation=R.norm_angle(changes.get("rotation", st.rotation)))
-        self.job.push(new)
-        if self.batch is not None:
-            self.batch.saved = False
-        self._follow_rotation()
-        self.reprocess()
-
-    def _follow_rotation(self):
-        """Remark 123: after a turn, undo or redo the preview shows the turned photo at once, fitted."""
-        if self.job is not None and self.job.sync_orientation() and self.process_page is not None:
-            self.process_page.preview.fit()
-
-    def rotate(self, step: int):
-        """Remark 123: turn the current photo by 90° (``step`` = +1 clockwise, -1 counter-clockwise).  The
-        crop frame and the eraser strokes turn with it; one undo step; only this photo."""
-        job = self.job
-        if self.page != "process" or job is None or job.photo is None or self.saving or self.overlay_open():
-            return
-        st = job.state
-        turns = 1 if step > 0 else 3
-        size = R.turned_size(job.photo.upright.size, R.quarter_turns(st.rotation))
-        self.edit(rotation=st.rotation + 90 * (1 if step > 0 else -1), frame=R.turn_frame(st.frame, size, turns),
-                  eraser=R.turn_strokes(st.eraser, size, turns))
-        self.process_page.sync_controls()
-
-    def reset_auto(self):
-        """«Сбросить к авто»: the automatic frame and, since remark 123, the photo at 0° (the eraser strokes
-        follow the photo back)."""
-        job = self.job
-        if self.page != "process" or job is None:
-            return
-        st = job.state
-        if st.frame is None and R.norm_angle(st.rotation) == 0:
-            return
-        eraser = st.eraser
-        if job.photo is not None and st.rotation:
-            turns = R.quarter_turns(st.rotation)
-            size = R.turned_size(job.photo.upright.size, turns)
-            eraser = R.turn_strokes(st.eraser, size, 4 - turns)
-        self.edit(frame=None, rotation=0, eraser=eraser)
-        self.process_page.sync_controls()
-
-    def reprocess(self):
-        if self.job:
-            self.process_job(self.job)
-
-    def undo(self):
-        if self.page != "process" or not self.job:
-            return
-        st = self.job.history.undo()
-        if st is not None:
-            self.job.set_state(st)
-            self._follow_rotation()
-            self.reprocess()
-            self.process_page.sync_controls()
-
-    def redo(self):
-        if self.page != "process" or not self.job:
-            return
-        st = self.job.history.redo()
-        if st is not None:
-            self.job.set_state(st)
-            self._follow_rotation()
-            self.reprocess()
-            self.process_page.sync_controls()
-
-    def go_export(self):
-        if self.overlay_open() or self.saving:
-            return
-        if self.page == "process" and self.can_export():
-            self.show_page("export")
-
-    def back_to_process(self):
-        if self.page == "export" and not self.saving:
-            self.show_page("process")
-
-    def done_after_save(self):
-        """«Готово»: clean screen 1 (55); export settings are remembered by the export page."""
-        self.reset_batch()
-        self.job = None
         self.show_page("import")
 
     # ------------------------------------------------------------------ worker
