@@ -12,3 +12,6 @@ tests/data/
 *.jpg
 *.jpeg
 *.heic
+# remark 129: the private update signing key is never committed
+*.secret
+update_signing_key*

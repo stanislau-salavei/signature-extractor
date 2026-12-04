@@ -6,6 +6,8 @@
   (``.part`` first, then renamed), with progress, cancel and a size limit; only https addresses on GitHub's
   download hosts are opened, redirects included (remark 138); ``expected_sha256()`` reads the sum from the .sha256 asset, or from the release notes;
   ``verify()`` compares it with the downloaded file.  A file whose sum does not match is deleted.
+* ``check_signature()`` (remark 129) checks the Ed25519 signature (``….exe.sig``) with the key built into the
+  app; a signature that does not match deletes the file and the update is not installed.
 * ``due()`` — the silent check on start-up runs at most once a day.
 
 Network access goes through ``fetch`` / ``open_stream`` so tests can replace it (local http.server)."""
@@ -28,6 +30,7 @@ from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
+from core import signing  # noqa: E402  remark 129: Ed25519 signature of the installer
 from core.version import API_LATEST, REPO_URL  # noqa: E402  remark 118 (A13): the repository is written in core/version.py
 
 API_ENV = "SE_UPDATE_API"         # stage 6 (D7): «…/repos/<owner>/<test-repo>/releases/latest» for testing updates
@@ -127,6 +130,7 @@ class Release:
     sha_url: Optional[str]
     notes: str = ""
     page_url: str = ""                # remark 124: the release page («Все изменения на GitHub»)
+    sig_url: Optional[str] = None     # remark 129: ``….exe.sig`` (Ed25519 signature), if the release has one
 
     @property
     def page(self) -> str:
@@ -190,7 +194,7 @@ def fetch_asset(url: str, timeout: float = TIMEOUT, limit: int = MAX_SMALL_ASSET
 def parse_release(data: dict) -> Release:
     ver = str(data.get("tag_name") or "").strip().lstrip("vV")
     want = f"SignatureExtractor-{ver}-setup.exe"
-    inst = sha = None
+    inst = sha = sig = None
     for a in data.get("assets") or []:
         name = str(a.get("name") or "")
         url = a.get("browser_download_url")
@@ -198,10 +202,13 @@ def parse_release(data: dict) -> Release:
             inst = (name, url)
         elif name.lower() == (want + ".sha256").lower():
             sha = url
+        elif name.lower() == (want + signing.SIG_SUFFIX).lower():
+            sig = url
     page = str(data.get("html_url") or "").strip()
     if not page.startswith("https://"):
         page = ""
-    return Release(ver, inst[1] if inst else None, inst[0] if inst else None, sha, str(data.get("body") or ""), page)
+    return Release(ver, inst[1] if inst else None, inst[0] if inst else None, sha, str(data.get("body") or ""), page,
+                   sig)
 
 
 def check_latest(current: str, api_url: str = API_LATEST, fetcher: Callable[[str], bytes] = None) -> CheckResult:
@@ -322,6 +329,41 @@ def verify(path: Path, expected: Optional[str]) -> bool:
     if not ok:
         _rm(path)
     return ok
+
+
+# remark 129: results of check_signature
+SIG_OK = "ok"                 # signed with the key of the app
+SIG_NO_KEY = "no_key"         # the app still has the placeholder key: not checked (transition)
+SIG_UNSIGNED = "unsigned"     # the release has no .sig asset: not checked (transition, older releases)
+SIG_BAD = "bad"               # a .sig that does not match, or cannot be read: never install
+SIG_INSTALL = frozenset({SIG_OK, SIG_NO_KEY, SIG_UNSIGNED})
+
+
+def check_signature(rel: Release, path: Path, fetcher: Callable[[str], bytes] = None,
+                    key: Optional[bytes] = None) -> str:
+    """Remark 129: the Ed25519 signature of the downloaded installer (after the SHA-256 check).
+    ``SIG_BAD`` deletes the file.  While the app has no real key, or the release has no ``.sig``, the result
+    lets the update install and a warning goes to the log (see core/signing.py, docs/RELEASING.md)."""
+    key = key if key is not None else signing.embedded_key()
+    if key is None:
+        log.warning("update signature not checked: the app has no public key yet (placeholder)")
+        return SIG_NO_KEY
+    if not rel.sig_url:
+        log.warning("update signature not checked: release %s has no %s asset", rel.version, signing.SIG_SUFFIX)
+        return SIG_UNSIGNED
+    fetcher = fetcher or fetch_asset
+    try:
+        sig = signing.parse_signature(fetcher(rel.sig_url).decode("ascii", "replace"))
+        ok = signing.verify(key, Path(path), sig)
+    except Exception:
+        log.warning("update signature of %s could not be read", rel.version, exc_info=True)
+        ok = False
+    if ok:
+        log.info("update signature of %s verified", rel.version)
+        return SIG_OK
+    log.warning("update signature of %s does not match: the installer is deleted", rel.version)
+    _rm(path)
+    return SIG_BAD
 
 
 def _rm(p: Path) -> None:

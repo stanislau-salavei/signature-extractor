@@ -6,7 +6,8 @@
   запуске» («Установлена последняя версия (1.0)» / «Не удалось проверить обновления, нет подключения»).
 * «Скачать» → temp folder with progress and «Отмена» → SHA-256 from the .sha256 asset (or the notes) →
   installer started, app closed; a wrong sum → «Файл обновления повреждён, попробуйте ещё раз» and the file is
-  deleted; a broken connection → «Не удалось скачать обновление».
+  deleted; a broken connection → «Не удалось скачать обновление»; remark 129: a signature (.sig) that does not
+  match the key of the app → «Не удалось проверить подлинность обновления» and the file is deleted.
 
 Network work runs on its own threads (not the processing worker); results come back through a queue polled
 on the Tk thread.  ``fetcher`` / ``opener`` / ``launcher`` / ``quit`` are replaceable for tests."""
@@ -40,6 +41,7 @@ class UpdateController:
                  f" ({U.API_ENV})" if self.api_url != U.API_LATEST else "")
         self.dest_dir = None
         self.launcher: Callable = platform_win.launch_installer
+        self.signing_key: Optional[bytes] = None     # remark 129: test hook (None = the key built into the app)
         self.quit: Callable[[], None] = app.quit
         self._q: "queue.Queue" = queue.Queue()
         self._polling = False
@@ -160,7 +162,8 @@ class UpdateController:
         def work():
             path = U.download(rel, self.dest_dir, progress, cancel, self.opener)
             ok = U.verify(path, U.expected_sha256(rel, self.fetcher))
-            return path, ok
+            sig = U.check_signature(rel, path, self.fetcher, self.signing_key) if ok else None   # remark 129
+            return path, ok, sig
         self._run(work, self._downloaded)
 
     def _downloaded(self, res, exc):
@@ -175,9 +178,13 @@ class UpdateController:
             log.warning("update download failed: %s", exc)
             ContentDialog(app, t("update.download_failed"), "", [(t("common.ok"), "primary", None)], width=420)
             return
-        path, ok = res
+        path, ok, sig = res
         if not ok:
             ContentDialog(app, t("update.damaged"), "", [(t("common.ok"), "primary", None)], width=420)
+            return
+        if sig not in U.SIG_INSTALL:          # remark 129: not signed with the key of the app — never started
+            ContentDialog(app, t("update.not_genuine.title"), t("update.not_genuine.body"),
+                          [(t("common.ok"), "primary", None)], width=440)
             return
         # remark 127: unsaved processed signatures → «Закрыть без сохранения?» before the installer starts
         self.app.confirm_close(lambda: self._install(path))

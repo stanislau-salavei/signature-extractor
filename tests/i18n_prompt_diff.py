@@ -36,6 +36,8 @@ ADDED = {
     "dialog.close.title", "dialog.close.body", "settings_reset.title", "settings_reset.body",
     # (131) the reason in the open / save error windows
     "errors.process.body", "errors.save.busy", "errors.save.no_space", "errors.save.no_access",
+    # (129) the update is not signed with the key of the app (text proposed, awaiting approval)
+    "update.not_genuine.title", "update.not_genuine.body",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

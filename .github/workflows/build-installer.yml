@@ -2,7 +2,7 @@
 #
 # * pull request into develop or main / manual run (workflow_dispatch, optional «version» for a test build of
 #   another version, e.g. 1.0.1 for the update test repository) → artifact «SignatureExtractor-<ver>-setup»
-#   with the installer and its .sha256.  Nothing is published.
+#   with the installer, its .sha256 and (when the secret UPDATE_SIGNING_KEY is set) its .sig.  Nothing is published.
 # * push of a tag v* (only on the user's command) → the same build plus a DRAFT release with both files and
 #   the approved notes from docs/release_notes/<tag>.md; the user presses «Publish» himself.
 name: Build installer
@@ -97,6 +97,21 @@ jobs:
           if ($v) { python packaging/build.py --version $v } else { python packaging/build.py }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Sign the installer (Ed25519, remark 129)
+        # the private key is the repository secret UPDATE_SIGNING_KEY (docs/RELEASING.md); without it the build
+        # goes on unsigned with a warning (the app still installs such a release after the SHA-256 check)
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          $exe = "dist\${{ steps.build.outputs.installer }}"
+          if (-not $env:UPDATE_SIGNING_KEY) {
+            Write-Output "::warning title=Installer not signed::The secret UPDATE_SIGNING_KEY is not set, so there is no .sig for this build."
+            exit 0
+          }
+          python packaging/sign_update.py sign $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -148,6 +163,7 @@ jobs:
           path: |
             dist/${{ steps.build.outputs.installer }}
             dist/${{ steps.build.outputs.installer }}.sha256
+            dist/${{ steps.build.outputs.installer }}.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -192,5 +208,7 @@ jobs:
           notes="docs/release_notes/${TAG}.md"
           test -f "$notes" || { echo "no $notes"; exit 1; }
           { cat "$notes"; printf '\n\nSHA-256 (%s): `%s`\n' "$INSTALLER" "$SHA"; } > out/notes.md
-          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file out/notes.md \
-            "out/$INSTALLER" "out/$INSTALLER.sha256"
+          files=("out/$INSTALLER" "out/$INSTALLER.sha256")
+          if [ -f "out/$INSTALLER.sig" ]; then files+=("out/$INSTALLER.sig")      # remark 129
+          else echo "::warning title=Release not signed::no $INSTALLER.sig (secret UPDATE_SIGNING_KEY not set)"; fi
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file out/notes.md "${files[@]}"
