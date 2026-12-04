@@ -254,13 +254,19 @@ def test_r81_every_caught_error_is_logged():
 def test_r81_tk_callback_errors_go_to_the_log(app):
     from core.logs import tk_callback_error
     assert app.root.report_callback_exception is tk_callback_error
-    assert "setup_logging" in (ROOT / "main.py").read_text(encoding="utf-8")
+    tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
+    calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    assert any(c.endswith("setup_logging") for c in calls)
 
 
 # ================================================================== 82: state controller
 def test_r82_state_module_without_ui():
-    src = (ROOT / "core" / "state.py").read_text(encoding="utf-8")
-    assert "tkinter" not in src and "customtkinter" not in src and "import ui" not in src and "from ui" not in src
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", "import sys, core.state; "
+                        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('tkinter', 'customtkinter', 'ui')))"],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "[]", r.stdout + r.stderr       # no UI is loaded with it
     from core.state import AppState
     s = AppState(loaded_max=2)
     assert s.page == "import" and not s.has_photos() and not s.overlay_open() and not s.can_export()
@@ -294,8 +300,11 @@ def test_r82_app_attributes_live_in_the_state(app):
     app._work_token = "x"
     assert app.state.saved_token == "x"
     app._work_token = None
-    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
-    assert "self.page = " not in src and "self.job: Optional" not in src
+    from ui.app import App
+    for name in ("page", "job", "batch", "saving", "settings_open", "help_open", "_load_error_shown", "_work_token"):
+        assert isinstance(getattr(App, name), property), name             # stored in AppState, not on the App
+    app.job = None
+    assert app.state.job is None and "job" not in vars(app) and "page" not in vars(app)
 
 
 # ================================================================== 83: save folder

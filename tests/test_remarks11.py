@@ -3,7 +3,6 @@ template follows the language until it is edited (87), no graphics card / Direct
 the reason inside the yellow «Требует внимания» card in every case (89).  Synthetic photos only."""
 from core.version import VERSION
 import csv
-import inspect
 import urllib.parse
 from pathlib import Path
 
@@ -77,12 +76,13 @@ def _select(app, name):
 
 
 # ================================================================== 89: the reason inside the yellow card
-def test_r89_no_separate_reason_widgets():
-    from ui.pages import process_page as PPm
-    src = inspect.getsource(PPm.ProcessPage)
-    assert 'InfoBar(self, app, "note")' not in src and 'InfoBar(self, app, "reason")' not in src
+def test_r89_no_separate_reason_widgets(app, mixed):
+    from tests.ui_helpers import descendants
     from ui.widgets.batch import InfoBar
     assert set(InfoBar.FILL) == {"warn", "ok", "info"}
+    _open(app, [mixed])
+    bars = [w for w in descendants(app.process_page) if isinstance(w, InfoBar)]
+    assert bars and {b.kind for b in bars} <= {"warn", "ok", "info"}          # the reason is inside the yellow card
 
 
 def test_r89_infobar_lines_and_height(app):
@@ -264,6 +264,10 @@ def test_r86_strip_bar_arrows_track_and_drag(app, many):
     assert s.scroll > 0
     bar._on_release(E(tx + 65))
     assert hasattr(s, "film") and s.film.visible                            # the round «‹» / «›» buttons stay
-    src = inspect.getsource(type(s.film))
-    assert '"next"' in src and '"prev"' in src
+    s.scroll_to(0)
+    assert set(s.film._arrow_rects()) == {"next"}                            # «›» only at the start
+    s.scroll_to(s.max_scroll())
+    assert set(s.film._arrow_rects()) == {"prev"}                            # «‹» only at the end
+    s.scroll_to(s.max_scroll() / 2)
+    assert set(s.film._arrow_rects()) == {"prev", "next"}
     bar._on_leave(None)

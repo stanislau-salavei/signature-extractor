@@ -55,10 +55,12 @@ def test_version_one_place():
     assert V.VERSION == "1.0.2" and V.RELEASE_TAG == "v1.0.2"
     b = build_mod()
     assert b.read_version() == "1.0.2"
+    import ast
     for p in ("ui/app.py", "ui/pages/settings_page.py"):
-        src = (ROOT / p).read_text(encoding="utf-8")
-        assert "from core.version import" in src
-        assert not re.search(r'^(VERSION|RELEASE_TAG)\s*=\s*"', src, re.M), p
+        tree = ast.parse((ROOT / p).read_text(encoding="utf-8"))
+        assert any(isinstance(n, ast.ImportFrom) and n.module == "core.version" for n in tree.body), p
+        assigned = {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+        assert not assigned & {"VERSION", "RELEASE_TAG"}, p
 
 
 def test_build_helpers(tmp_path):

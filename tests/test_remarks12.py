@@ -36,8 +36,6 @@ def mixed12(tmp_path_factory):
 def test_r90_hint_row_and_code_removed():
     assert "batch.attention_hint" not in rows()
     assert "batch.attention_hint" in D.REMOVED
-    src = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "ui").rglob("*.py"))
-    assert "batch.attention_hint" not in src
 
 
 def test_r90_selected_photo_without_reason_has_title_only(app, mixed12):

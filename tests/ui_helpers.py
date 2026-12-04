@@ -59,3 +59,33 @@ def pump(app, ms=50, until=None, timeout=15.0):
 def current_dialog():
     from ui.widgets.overlay import Popup
     return Popup.current
+
+
+def descendants(widget):
+    """Every Tk widget under ``widget`` (depth first)."""
+    out, stack = [], list(widget.winfo_children())
+    while stack:
+        w = stack.pop()
+        out.append(w)
+        stack.extend(w.winfo_children())
+    return out
+
+
+def open_photo(app, paths, timeout=25):
+    """Open ``paths`` and wait for screen 2 with a result."""
+    while current_dialog() is not None:
+        current_dialog().close()
+    app.go_home()
+    app.open_paths(list(paths))
+    assert pump(app, until=lambda: app.page == "process" and app.job is not None and app.job.result is not None,
+                timeout=timeout)
+
+
+def signature_sheet(path, shift=0, size=(900, 600)):
+    """A paper-coloured photo with one blue zigzag «signature», saved at 300 DPI."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", size, (236, 232, 222))
+    ImageDraw.Draw(im).line([(120 + 50 * k, 200 + shift + (45 if k % 2 else -45)) for k in range(8)],
+                            fill=(30, 50, 150), width=8)
+    im.save(path, dpi=(300, 300))
+    return path

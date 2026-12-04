@@ -136,13 +136,29 @@ def test_formats_help_order():
 # ------------------------------------------------------------------ 24, 25: in-window dialogs
 def test_no_child_windows_left():
     assert not (ROOT / "ui" / "dialogs" / "child.py").exists()
-    for p in (ROOT / "ui").rglob("*.py"):
-        src = p.read_text(encoding="utf-8")
-        assert "ChildWindow" not in src and "Toplevel(" not in src, p
     fh = pytest.importorskip("ui.dialogs.formats_help")
     cd = pytest.importorskip("ui.dialogs.color_dialog")
     from ui.dialogs.content import ContentDialog
     assert issubclass(fh.HelpWindow, ContentDialog) and issubclass(cd.CustomColorDialog, ContentDialog)
+
+
+def test_dialogs_stay_inside_the_main_window(app_small):
+    """Remarks 24, 25: help, colour and confirmation dialogs are drawn in the window, not as OS windows."""
+    import tkinter as tk
+    from tests.ui_helpers import current_dialog, descendants, pump
+    from ui.dialogs.color_dialog import CustomColorDialog
+    from ui.dialogs.content import ContentDialog
+    from ui.dialogs.formats_help import HelpWindow
+    a = app_small
+    for open_one in (lambda: HelpWindow.open(a, "formats"), lambda: CustomColorDialog(a, None, lambda n, h: None),
+                     lambda: ContentDialog(a, "t", "b", [("OK", "primary", None)]), a.open_settings, a.open_help):
+        open_one()
+        pump(a, 50)
+        assert not [w for w in descendants(a.root) if isinstance(w, tk.Toplevel)]
+        while current_dialog() is not None:
+            current_dialog().close()
+    a.close_help()
+    a.close_settings()
 
 
 def test_help_fits_minimum_window():

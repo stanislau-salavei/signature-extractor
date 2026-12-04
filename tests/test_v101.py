@@ -67,9 +67,10 @@ def test_d7_pytest_not_a_runtime_requirement():
     assert "-r requirements.txt" in dev and re.search(r"^pytest\b", dev, re.M)
 
 
-def test_r105_smoke_checks_png_and_jpeg():
-    src = (ROOT / "ui" / "smoke.py").read_text(encoding="utf-8")
-    assert 'out["png_jpeg"]' in src and 'isinstance(out["png_jpeg"], list)' in src
+def test_r105_smoke_checks_png_and_jpeg(app):
+    from ui import smoke
+    out = smoke.report(app)
+    assert out["png_jpeg"] == [[40, 30], [40, 30]]
 
 
 # ================================================================== 106–109, 111, A14: dead code
@@ -87,12 +88,16 @@ def test_r107_unused_ui_members_removed():
     assert not hasattr(export_page.ExportPage, "delete_color")
     assert not hasattr(settings_page.SettingsPage, "reveal_about") and not hasattr(settings_page, "_ver")
     assert not hasattr(theme, "Sf") and not hasattr(controls.Toggle, "label_width")
-    for mod, names in ((settings_page, ("lic_y", "right_w", "size_menu", "color_menu")), (updates, ("last_result",))):
-        src = Path(mod.__file__).read_text(encoding="utf-8")
-        assert not any(re.search(rf"\.{n}\b", src) for n in names), mod
-    for f, n in (("ui/app.py", "_sys_dark"), ("ui/pages/import_page.py", "_spin_job"),
-                 ("ui/widgets/controls.py", "def set_labels")):
-        assert n not in (ROOT / f).read_text(encoding="utf-8"), f
+    assert not hasattr(updates, "last_result")
+    assert not any(hasattr(c, "set_labels") for c in vars(controls).values() if isinstance(c, type))
+
+
+def test_r107_unused_members_absent_on_the_live_window(settings_app):
+    from ui.pages import import_page
+    sp = settings_app.settings_page
+    assert not [n for n in ("lic_y", "right_w", "size_menu", "color_menu") if hasattr(sp, n)]
+    assert not hasattr(settings_app, "_sys_dark") and not hasattr(import_page.ImportPage, "_spin_job")
+    assert not hasattr(settings_app.import_page, "_spin_job")
 
 
 def test_r108_test_hooks_marked():
@@ -102,12 +107,11 @@ def test_r108_test_hooks_marked():
     assert "Test hook" in B.SaveSession.finished.__doc__
     assert "Test hook" in formats_help.card_titles.__doc__
     assert "Test hook" in scroll.BarMixin.thumb_rect.__doc__ and "Test hook" in scroll.BarMixin.arrows_shown.__doc__
-    assert "test hook (remark 108)" in (ROOT / "core" / "settings.py").read_text(encoding="utf-8")
 
 
-def test_r109_no_pending_skipped():
-    for f in ("core/state.py", "ui/app.py"):
-        assert "pending_skipped" not in (ROOT / f).read_text(encoding="utf-8")
+def test_r109_no_pending_skipped(app):
+    from core.state import AppState
+    assert not hasattr(AppState(), "pending_skipped") and not hasattr(app, "pending_skipped")
 
 
 def test_r111_unused_icons_removed():
@@ -155,9 +159,12 @@ def test_a8_a9_a10_ruff_clean():
     assert r.returncode == 0, r.stdout
     files = ["core/tinted.py", "ui/pages/export_page.py"] + [f"ui/pages/export/{n}" for n in ("cards.py", "preview_box.py",
                                                                                          "save_flow.py")]
-    for f in files:
-        assert "if True:" not in (ROOT / f).read_text(encoding="utf-8"), f
-        assert "if False else" not in (ROOT / f).read_text(encoding="utf-8"), f
+    import ast
+    for f in files:                                                    # no branch on a constant (dead code)
+        tree = ast.parse((ROOT / f).read_text(encoding="utf-8"))
+        consts = [n.lineno for n in ast.walk(tree) if isinstance(n, (ast.If, ast.IfExp, ast.While))
+                  and isinstance(n.test, ast.Constant) and not isinstance(n, ast.While)]
+        assert consts == [], f
 
 
 def test_a13_repository_urls_in_one_place():
@@ -218,8 +225,7 @@ def test_r101_png_orientation_without_pixel_decoding(tmp_path, monkeypatch):
 def test_b13_one_orientation_table():
     from PIL import Image, ImageOps
     from core import processing as P
-    src = (ROOT / "core" / "processing.py").read_text(encoding="utf-8")
-    assert src.count("Image.Transpose.ROTATE_270") == 1 and "exif_transpose" not in src.replace("ImageOps.exif_transpose)", "")
+    assert P.ORIENTATION_TRANSPOSE[6] is Image.Transpose.ROTATE_270 and len(P.ORIENTATION_TRANSPOSE) == 7
     im = Image.new("RGB", (5, 3))
     im.putpixel((0, 0), (255, 0, 0))
     for o in range(1, 9):
@@ -245,7 +251,6 @@ def test_r102_paper_tint_samples_first():
     px = lab.reshape(-1, 3)[~core.ravel()][::7].astype(np.float32)      # the 1.0 formula
     a, b = float(np.median(px[:, 1])) - 128.0, float(np.median(px[:, 2])) - 128.0
     assert abs(c - float(np.hypot(a, b))) < 0.5 and c >= T.PAPER_TINT_C
-    assert "[::7][~core.ravel()[::7]]" in (ROOT / "core" / "tinted.py").read_text(encoding="utf-8")
 
 
 def test_c9_heif_and_updater_imported_lazily():
@@ -360,10 +365,20 @@ def test_b14_worker_busy_and_on_submit():
     assert not w.busy() and got == [1]
 
 
-def test_b14_c7_app_source():
-    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
-    assert "self.root.after(30, self._poll_worker)\n" in src and "if self.worker.busy():" in src
-    assert "if changed or initial:" in src
+def test_b14_c7_worker_poll_stops_when_idle_and_theme_applied_on_change(app, monkeypatch):
+    from tests.ui_helpers import pump
+    from ui import app as A
+    pump(app, until=lambda: not app.worker.busy(), timeout=10)
+    pump(app, 100)
+    assert not app._worker_polling                                    # B14: no polling while idle
+    got = []
+    app.worker.submit("t", lambda: 7, got.append, None)
+    assert app._worker_polling
+    assert pump(app, until=lambda: got == [7] and not app._worker_polling, timeout=5)
+    calls = []                                                        # C7: the theme is applied only on a change
+    monkeypatch.setattr(A.Registry, "refresh_all", lambda: calls.append(1))
+    app._apply_theme()
+    assert calls == []
 
 
 # ================================================================== 113, 115, 118 B9
@@ -376,16 +391,34 @@ def test_r113_named_layout_and_thresholds():
     assert (I.DROP_TILE, I.DROP_CONTENT_H, I.BUSY_CONTENT_H) == (84, 191, 112)
     assert (P.COLOR_CHROMA, P.INK_CHROMA_MIN, P.MIN_INK_PX, P.INK_SAMPLE_PX) == (14.0, 10.0, 60, 40000)
     assert (T.SMALL_SIDE_PX, T.PAPER_MIN_PX, T.INNER_MIN_PX) == (400, 100, 200)
-    for f in ("ui/app.py", "ui/pages/export_page.py", "ui/pages/process_page.py", "ui/pages/import_page.py",
-              "ui/pages/export/save_flow.py", "ui/pages/export/cards.py"):
-        src = (ROOT / f).read_text(encoding="utf-8")
-        assert "geom(0, 64," not in src and "h - 64" not in src and "lh - 64" not in src, f
 
 
-def test_r115_unexpected_exceptions_warn():
-    assert 'log.warning("path_key' in (ROOT / "core" / "batch.py").read_text(encoding="utf-8")
-    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
-    assert 'log.warning("_window_scale' in src and 'log.exception("worker callback failed")' in src
+def test_r115_unexpected_exceptions_warn(app, caplog, monkeypatch):
+    import logging
+    from core import batch as B
+    from tests.ui_helpers import pump
+    from ui import app as A
+
+    def no_abspath(p):
+        raise ValueError("bad path")
+    caplog.set_level(logging.WARNING)
+    with monkeypatch.context() as m:
+        m.setattr(B.os.path, "abspath", no_abspath)
+        assert B.path_key(Path("x/y.png")) == str(Path("x/y.png"))
+    assert any(r.levelno == logging.WARNING and r.message.startswith("path_key") for r in caplog.records)
+
+    def boom(root):
+        raise RuntimeError("no scaling")
+    monkeypatch.setattr(A.ctk.ScalingTracker, "get_window_scaling", boom)
+    assert app._window_scale() == 1.0
+    assert any(r.levelno == logging.WARNING and r.message.startswith("_window_scale") for r in caplog.records)
+
+    def done(v):
+        raise RuntimeError("callback bug")
+    app.worker.submit("t115", lambda: 1, done, None)
+    pump(app, until=lambda: any(r.message == "worker callback failed" for r in caplog.records), timeout=5)
+    assert any(r.levelno == logging.ERROR and r.message == "worker callback failed" and r.exc_info
+               for r in caplog.records)
 
 
 def test_b9_zip_strict():
@@ -401,13 +434,27 @@ def test_b9_zip_strict():
     assert r.returncode == 0, r.stdout
 
 
-def test_b11_static_popup_images_cached():
+def test_b11_static_popup_images_cached(app):
+    from PIL import Image
+    from tests.ui_helpers import current_dialog
+    from ui import gfx
+    from ui.dialogs.content import ContentDialog
     from ui.widgets.overlay import Popup
-    assert hasattr(Popup, "put_cached")
-    src = (ROOT / "ui" / "widgets" / "overlay.py").read_text(encoding="utf-8")
-    assert not re.search(r"self\.put\([^\n]*gfx\.(rrect|icon|circle)\(", src)
-    src = (ROOT / "ui" / "dialogs" / "color_dialog.py").read_text(encoding="utf-8")
-    assert '("cd_ring", 14)' in src and '("cd_hue_bar", Theme.c("dialog")), _hue_bar' in src   # the hue thumb changes
+    made = []
+
+    def factory():
+        made.append(1)
+        return Image.new("RGBA", (6, 6), (1, 2, 3, 255))
+    dlg = ContentDialog(app, "t", "b", [("OK", "primary", None)])
+    try:
+        assert isinstance(dlg, Popup)
+        dlg.put_cached(0, 0, ("b11_test",), factory)
+        dlg.put_cached(5, 5, ("b11_test",), factory)
+        assert made == [1]                                            # one PhotoImage for every redraw
+        assert gfx.photo(("b11_test",), factory) is gfx.photo(("b11_test",), factory)
+    finally:
+        while current_dialog() is not None:
+            current_dialog().close()
 
 
 # ================================================================== 100: smaller functions

@@ -1,7 +1,6 @@
 """Remarks 72–76 (2026-11-18): ink-coloured ruling is removed (72), tinted (yellow) paper and table forms (73),
 one photo with no signature shows the yellow card under the image instead of dialog 30 (74), and the colour
 clustering is repeatable (76). Remark 75 (AI) stays postponed."""
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -45,11 +44,6 @@ def test_r76_ink_detection_is_repeatable_whatever_the_rng_state():
         _, r = _process(im)
         out.append((r.ink_rgb, tuple(r.frame), int(r.mask.sum()), r.ink_state, tuple(r.doubts)))
     assert out[0] == out[1] == out[2]
-
-
-def test_r76_seed_is_set_in_the_code():
-    src = (Path(P.__file__)).read_text(encoding="utf-8")
-    assert "cv2.setRNGSeed(12345)" in src
 
 
 # ------------------------------------------------------------------ 72

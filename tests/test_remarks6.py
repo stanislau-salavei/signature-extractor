@@ -99,12 +99,18 @@ def test_reset_keeps_own_sizes_and_colours(settings_mod):
     assert s2.get("custom_sizes") == sizes and s2.get("if_exists") == "ask"
 
 
-def test_danger_button_tokens():
+def test_danger_button_tokens(app):
     from ui.theme import TOKENS
+    from ui.widgets.controls import Button
     assert TOKENS["danger"] == ("#B22222", "#B22222")
     assert TOKENS["on_danger"][0].upper() in ("#FFFFFF", "WHITE")
-    src = (ROOT / "ui" / "widgets" / "controls.py").read_text(encoding="utf-8")
-    assert '"danger"' in src
+    b = Button(app.root, "Сбросить", kind="danger")
+    try:
+        assert b._colors() == ("danger", "danger_stroke_top", "danger_stroke_bottom", "on_danger")
+        b.hover = True
+        assert b._colors()[0] == "danger_hover"
+    finally:
+        b.destroy()
 
 
 # ------------------------------------------------------------------ i18n

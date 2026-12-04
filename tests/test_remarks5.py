@@ -145,11 +145,24 @@ def test_new_install_default_1200(settings_mod):
     assert settings_mod.SettingsManager([]).get("png_resolution") == 1200
 
 
-def test_export_page_uses_effective_dpi_everywhere():
-    src = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "ui" / "pages" / "export_page.py", *sorted((ROOT / "ui" / "pages" / "export").glob("*.py"))])   # remark 112: screen 3 in parts
-    assert "png_eff_dpi()" in src[src.index("    def tag_text"):src.index("    def schedule_preview")]
-    assert "dpi=ex.dpi_label(eff)" in src and '["300", "600", "1200 DPI"]' in src
-    assert "self.png_dpi)" not in src[src.index("    def _png_key"):src.index("    def png_ready")]
+def test_export_page_uses_effective_dpi_everywhere(tmp_path, monkeypatch):
+    """«Как в исходнике»: the size tag and the PNG cache key use the DPI really written, not the chosen one."""
+    from tests.ui_helpers import fresh_app, open_photo, pump, signature_sheet
+    with fresh_app(tmp_path / "home") as a:
+        open_photo(a, [signature_sheet(tmp_path / "a.png")])
+        a.go_export()
+        assert pump(a, until=lambda: a.page == "export" and a.export_page.source is not None, timeout=15)
+        page = a.export_page
+        page.size_key, page.png_dpi, page.tab = ex.SIZE_ORIGINAL, 1200, "PNG"
+        eff = page.png_eff_dpi()
+        assert eff == ex.effective_png_dpi(page.source, page.size_choice(), 1200) < 1200
+        geom = page.geometry_safe()
+        monkeypatch.setattr(page, "png_ready", lambda g: True)
+        monkeypatch.setattr(type(page.model), "png_kb", property(lambda m: 12))
+        w, h = ex.mm_to_px(geom.file_w_mm, eff), ex.mm_to_px(geom.file_h_mm, eff)
+        assert page.tag_text(geom) == a.t("export.file_tag", w=w, h=h, size=12)
+        assert page._png_key(geom) == page.model.png_key(page.source, geom, tuple(page.current_rgb()), eff)
+        assert page.c_png.dpi.labels == ["300", "600", "1200 DPI"]
 
 
 # ================================================================== 32: SVG thickness default
@@ -362,10 +375,20 @@ def test_number_fields_fit_value_with_x(app):
     assert TextBox.CLEAR_AREA == 30
 
 
-def test_rgb_fields_fit_255():
-    pytest.importorskip("tkinter")
-    src = (ROOT / "ui" / "dialogs" / "color_dialog.py").read_text(encoding="utf-8")
-    assert 'fit="255"' in src and "def rgb_layout" in src
+def test_rgb_fields_fit_255(app):
+    """Remark 33: «255» and the «×» fit in the R, G and B fields of the real dialog."""
+    from tests.ui_helpers import current_dialog
+    from ui.dialogs.color_dialog import CustomColorDialog
+    from ui.theme import text_width
+    from ui.widgets.controls import TextBox
+    dlg = CustomColorDialog(app, None, lambda n, h: None)
+    try:
+        w = dlg.rgb_layout()[0]
+        assert [f.lw for f in dlg.f_rgb] == [w] * 3
+        assert w >= 11 + text_width("255", 13) + TextBox.CLEAR_AREA
+    finally:
+        while current_dialog() is not None:
+            current_dialog().close()
 
 
 def test_rgb_layout(app):

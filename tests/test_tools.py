@@ -35,10 +35,25 @@ def make_page():
     return page
 
 
-def test_default_tool_is_none():
-    src = open(pv_mod.__file__, encoding="utf-8").read()
-    assert 'self.tool = None' in src
-    assert 'self.preview.set_tool(None)' in open(pp_mod.__file__, encoding="utf-8").read()
+def test_default_tool_is_none(tmp_path):
+    """Remark 6: screen 2 opens without a tool, and switching to another photo drops the tool."""
+    from tests.ui_helpers import fresh_app, open_photo, pump, signature_sheet
+    paths = [signature_sheet(tmp_path / "a.png"), signature_sheet(tmp_path / "b.png", 30)]
+    with fresh_app(tmp_path / "home") as app:
+        open_photo(app, paths)
+        page = app.process_page
+        assert page.preview.tool is None
+        page.set_tool("eraser")
+        assert page.preview.tool == "eraser" and page.toolbar.eraser.on
+        app.step_photo(1)
+        assert pump(app, until=lambda: app.job is app.batch.items[1], timeout=10)
+        assert page.preview.tool is None and not page.toolbar.eraser.on
+        page.set_tool("frame")
+        app.go_export()
+        assert pump(app, until=lambda: app.page == "export", timeout=10)
+        app.back_to_process()
+        pump(app, 50)
+        assert page.preview.tool is None
 
 
 def test_tool_toggles_on_and_off():

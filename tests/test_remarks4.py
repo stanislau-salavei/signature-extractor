@@ -1,7 +1,6 @@
 """Remarks 27–31 (2026-11-17): EN names, SVG mode default in Settings, «Справка» page, screen 3 «Назад»."""
 import csv
 import importlib
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,32 +65,53 @@ def test_settings_default_resets_remembered_mode(tmp_path, monkeypatch):
     assert ex.resolve_svg_mode(s2.get("last_export"), s2.get("svg_mode")) == "stroke"
 
 
-def test_export_card_remembers_mode_in_last_export():
-    src = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "ui" / "pages" / "export_page.py", *sorted((ROOT / "ui" / "pages" / "export").glob("*.py"))])   # remark 112: screen 3 in parts
-    body = src[src.index("    def set_svg_mode"):src.index("    def apply_svg_line")]
-    assert 'last["svg_mode"] = mode' in body and 'settings.set("svg_mode"' not in body
-    assert '"svg_mode": self.svg_mode' in src[src.index("    def remember"):]
+def test_export_card_remembers_mode_in_last_export(app, tmp_path):
+    """A quick change on screen 3 is remembered for the next export, the Settings default stays."""
+    from tests.ui_helpers import open_photo, pump, signature_sheet
+    open_photo(app, [signature_sheet(tmp_path / "a.png")])
+    app.go_export()
+    assert pump(app, until=lambda: app.page == "export" and app.export_page.source is not None, timeout=15)
+    page, s = app.export_page, app.settings
+    default = s.get("svg_mode")
+    other = next(m for m in ex.SVG_MODES if m != page.svg_mode)
+    page.set_svg_mode(other)
+    assert s.get("last_export")["svg_mode"] == other and s.get("svg_mode") == default
+    s.set("last_export", {})
+    page.remember()
+    assert s.get("last_export")["svg_mode"] == other and s.get("svg_mode") == default
 
 
-def test_settings_svg_mode_moved_to_own_card():
+def test_settings_svg_mode_moved_to_own_card(settings_app):
     """Remark 29 radios in «Форматы по умолчанию» were replaced by the «Толщина SVG» card (remark 32)."""
     sp = pytest.importorskip("ui.pages.settings_page")
     assert not hasattr(sp, "SVG_MODE_H")
-    src = (ROOT / "ui" / "pages" / "settings_page.py").read_text(encoding="utf-8")
-    assert "body_h=lambda: FMT_ROWS_H)" in src and 'set_export_default("svg_mode"' in src
+    page = settings_app.settings_page
+    assert page.c_formats.body_h_fn() == sp.FMT_ROWS_H                   # three format rows, no radios
+    s = settings_app.settings
+    s.set("last_export", {"formats": ["SVG"], "svg_mode": "original"})
+    page._set_svg_mode("stroke")
+    assert s.get("svg_mode") == "stroke" and "svg_mode" not in s.get("last_export")   # the default, not a quick change
+    page._set_svg_mode("original")
 
 
 # ------------------------------------------------------------------ 30: «Справка» page
-def test_menu_help_opens_page_and_context_help_stays_dialog():
-    src = "".join((ROOT / "ui" / f).read_text(encoding="utf-8") for f in ("app.py", "keys.py", "open_flow.py", "report.py"))   # remark 112
-    body = src[src.index("    def open_help("):src.index("    def _hide_help")]
-    assert "HelpPage" in body and "HelpWindow" not in body
-    for fn in ("open_help_prep", "open_formats_help"):
-        b = src[src.index(f"    def {fn}("):]
-        b = b[:b.index("\n    def ", 10)]
-        assert "HelpWindow.open" in b
-    esc = src[src.index("    def _esc("):]
-    assert "self.close_help()" in esc[:esc.index("\n    def ", 10)]
+def test_menu_help_opens_page_and_context_help_stays_dialog(app):
+    from tests.ui_helpers import current_dialog, pump
+    from ui.dialogs.formats_help import HelpWindow
+    while current_dialog() is not None:
+        current_dialog().close()
+    app.go_home()
+    app.open_help()
+    pump(app, 50)
+    assert app.help_open and app.help_page is not None and app.help_page.visible and current_dialog() is None
+    app._esc()                                                           # Esc closes the page
+    pump(app, 30)
+    assert not app.help_open
+    for fn in (app.open_help_prep, app.open_formats_help):               # «?» next to a setting: a dialog
+        fn()
+        pump(app, 30)
+        assert isinstance(current_dialog(), HelpWindow) and not app.help_open
+        current_dialog().close()
 
 
 def test_help_page_topics_and_blocks():
@@ -121,9 +141,14 @@ def test_process_and_batch_sections_have_headings():
 
 
 # ------------------------------------------------------------------ 31: screen 3 «Назад»
-def test_export_back_button_is_secondary_like_screen_2():
-    src = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "ui" / "pages" / "export_page.py", *sorted((ROOT / "ui" / "pages" / "export").glob("*.py"))])   # remark 112: screen 3 in parts
-    assert re.search(r'self\.back = Button\(self, "", kind="secondary", icon="arrow_left", bg="abar"', src)
-    pp = (ROOT / "ui" / "pages" / "process_page.py").read_text(encoding="utf-8")
-    assert re.search(r'self\.back = Button\(self, app\.t\("common\.back"\), icon="arrow_left", bg="abar"', pp)
-    assert 'kind="ghost"' not in src
+def test_export_back_button_is_secondary_like_screen_2(app, tmp_path):
+    from tests.ui_helpers import descendants, open_photo, pump, signature_sheet
+    from ui.widgets.controls import Button
+    open_photo(app, [signature_sheet(tmp_path / "a.png")])
+    pb = app.process_page.bar.back
+    assert pb.kind == "secondary" and pb.icon_name == "arrow_left" and pb.label == "Назад"
+    app.go_export()
+    assert pump(app, until=lambda: app.page == "export", timeout=15)
+    eb = app.export_page.bar.back
+    assert eb.kind == "secondary" and eb.icon_name == "arrow_left" and eb.label == "Назад"
+    assert not [w for w in descendants(app.export_page) if isinstance(w, Button) and w.kind == "ghost"]
