@@ -583,6 +583,36 @@ class Preview(Box):
                 self.create_line(*pts, fill="#FFFFFF", width=S(28), capstyle="round", joinstyle="round",
                                  stipple="gray50", tags="cur")
 
+    # remark 134: two Tab stops — the background switch, then the До / После handle (←/→ inside both)
+    focusable = True
+    HANDLE_STEP = 0.05
+
+    def focus_parts(self) -> list:
+        parts = ["bg"]
+        if self.job is not None and self.job.result is not None:
+            parts.append("handle")
+        return parts
+
+    def focus_rect(self, part) -> tuple:
+        if part == "handle":
+            sx = 1 + (self.lw - 2) * self.split
+            return (sx - 18, self.lh / 2 - 18, 36.0, 36.0, 18.0)
+        (px, py, pw, ph), _ = self.seg_rects()
+        return (px, py, pw, ph, 4.0)
+
+    def focus_key(self, part, key: str) -> bool:
+        if key not in ("left", "right"):
+            return False
+        d = 1 if key == "right" else -1
+        if part == "bg":
+            self.set_bg_mode(max(0, min(2, self.bg_mode + d)))
+        elif part == "handle":
+            split = max(0.0, min(1.0, round(self.split + d * self.HANDLE_STEP, 4)))
+            if split != self.split:
+                self.split = split
+                self.redraw()
+        return True
+
     def _over_ui(self, x, y):
         (px, py, pw, ph), _ = self.seg_rects()
         return px <= x <= px + pw and py <= y <= py + ph

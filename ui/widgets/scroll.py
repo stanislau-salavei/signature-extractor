@@ -200,6 +200,7 @@ class BarMixin:
 class ScrollBar(BarMixin, Control):
     """Overlay bar of a ScrollArea («Параметры», «Справка», screen 2, screen 3, window 21): drag the thumb, click the
     track to page, the arrows step (and repeat while held), the wheel works over the whole page."""
+    focusable = False            # remark 134: the mouse / wheel scrolls; Tab scrolls to the stop itself
     W = ZONE_W
 
     def __init__(self, master, area: "ScrollArea"):

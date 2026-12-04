@@ -31,6 +31,7 @@ from ui import gfx, platform_win
 from ui.dialogs.about import AboutDialog
 from ui.dialogs.content import ContentDialog
 from ui.dialogs.formats_help import HelpWindow
+from ui.focus import FocusManager
 from ui.keys import KeysMixin
 from ui.open_flow import OpenFlowMixin
 from ui.pages.export_page import ExportPage
@@ -116,6 +117,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         self.settings_page = None
         self.help_page = None
         TooltipLayer(self)
+        self.kbd_focus = FocusManager(self)          # remark 134: Tab order, focus ring, Enter / Space
 
         self.root.bind("<Configure>", self._on_configure)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -392,9 +394,26 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
         self.header.stepper.set_state(labels, active, done, enabled)
         self.header.layout(self.width())
 
+    def focus_scope(self):
+        """Remark 134: what the window shows — a change means a new screen (no focus, no ring)."""
+        return (self.page, self.settings_open, self.help_open)
+
+    def focus_areas(self) -> list:
+        """Remark 134: Tab order by areas — the header, then the areas of the screen, then the rest of it."""
+        if self.settings_open and self.settings_page:
+            return [self.settings_page]
+        if self.help_open and self.help_page:
+            return [self.help_page]
+        page = {"process": self.process_page, "export": self.export_page}.get(self.page) or self.import_page
+        areas = [self.header]
+        if hasattr(page, "focus_areas"):
+            areas += page.focus_areas()
+        return areas + [page]
+
     def show_page(self, name: str):
         self.state.set_page(name)
         Popup.close_current()
+        self.kbd_focus.reset()
         if name == "process" and self.process_page is None:
             self.process_page = ProcessPage(self.root, self)
         if name == "export" and self.export_page is None:
@@ -429,6 +448,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
             self.settings_page = SettingsPage(self.root, self)
         self.settings_open = True
         Popup.close_current()
+        self.kbd_focus.reset()
         for pg in (self.header, self.import_page, self.process_page, self.export_page):
             if pg is not None:
                 pg.hide()
@@ -440,6 +460,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
             return
         self.settings_open = False
         Popup.close_current()
+        self.kbd_focus.reset()
         self.settings_page.update_note = ""      # stage 5: the grey update line lasts until Settings close
         self.settings_page.hide()
         self.update_header()
@@ -493,6 +514,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
             self.help_page = HelpPage(self.root, self)
         self.help_open = True
         Popup.close_current()
+        self.kbd_focus.reset()
         for pg in (self.header, self.import_page, self.process_page, self.export_page):
             if pg is not None:
                 pg.hide()
@@ -503,6 +525,7 @@ class App(KeysMixin, OpenFlowMixin, ReportMixin):
     def _hide_help(self):
         self.help_open = False
         Popup.close_current()
+        self.kbd_focus.reset()
         self.help_page.hide()
 
     def close_help(self):

@@ -61,6 +61,21 @@ class Card(Box):
     def height(self):
         return self.head_h + (self.body_h if self.body_h else 0)
 
+    # remark 134: an expandable card's header is one Tab stop (like «Тонкая настройка» on screen 2);
+    # Enter / Space open and close it
+    focus_radius = 8.0
+
+    def focus_parts(self) -> list:
+        chev = getattr(self, "chev", None)
+        return [None] if chev is not None and chev.visible else []
+
+    def focus_rect(self, part) -> tuple:
+        return (0.0, 0.0, self.lw, float(self.head_h), 8.0)
+
+    def focus_activate(self, part) -> None:
+        if self.chev is not None and self.chev.command:
+            self.chev.command()
+
     def draw_base(self):
         w, h = self.lw, self.lh
         self.rrect(0, 0, w, h, 8, "card", "card_stroke")
@@ -86,6 +101,7 @@ class SizeCard(Card):
         self.delete_link = Link(self, "", 13, "accent_text", bg="card", command=page.delete_template)
         # remark 15: «Поле рамки» lives here (it applies to every size mode and format)
         self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_size, hover_token="card_hover")
+        self.chev.focusable = False          # remark 134: the card header is the stop
         self.margin = TextBox(self, app, "0,5", width=0, fit=NUM_FIT, bg="card", allow=_num_allowed,
                               on_apply=page.apply_margin)
         self.bind("<ButtonRelease-1>", lambda e: page.toggle_size() if e.y < S(58) else None)
@@ -204,6 +220,7 @@ class ColorCard(Card):
     def __init__(self, master, page):
         super().__init__(master, page, 58)
         self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_color, hover_token="card_hover")
+        self.chev.focusable = False          # remark 134: the card header is the stop
         self.swatches: List[Swatch] = []
         # remark 58: an own colour is selected → «Удалить цвет», the same blue link as «Удалить шаблон»
         self.delete_link = Link(self, "", 13, "accent_text", bg="card",
@@ -279,17 +296,20 @@ class FormatCard(Card):
         self.chev = None
         if code == "DXF":
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_dxf, hover_token="card_hover")
+            self.chev.focusable = False          # remark 134: the card header is the stop
             self.line = TextBox(self, page.app, "0,18", width=0, fit=NUM_FIT, bg="card", allow=_line_allowed,
                                 on_apply=page.apply_dxf_line)
             self.bind("<ButtonRelease-1>", lambda e: page.toggle_dxf() if e.y < S(62) else None)
         if code == "SVG":
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_svg, hover_token="card_hover")
+            self.chev.focusable = False          # remark 134: the card header is the stop
             self.modes = [Radio(self, "", bg="card", command=lambda m=m: page.set_svg_mode(m)) for m in ex.SVG_MODES]
             self.line = TextBox(self, page.app, "0,18", width=0, fit=NUM_FIT, bg="card", allow=_line_allowed,
                                 on_apply=page.apply_svg_line)
             self.bind("<ButtonRelease-1>", lambda e: page.toggle_svg() if e.y < S(62) else None)
         if code == "PNG":
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_png, hover_token="card_hover")
+            self.chev.focusable = False          # remark 134: the card header is the stop
             self.dpi = Segmented(self, ["300", "600", "1200 DPI"], 2, bg="card", equal=False, font_px=12,
                                  seg_pad=(10, 10), text_dy=-1, command=page.select_dpi)
             self.bind("<ButtonRelease-1>", lambda e: page.toggle_png() if e.y < S(62) else None)

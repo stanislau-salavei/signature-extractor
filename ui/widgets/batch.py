@@ -148,6 +148,7 @@ class _Film(Control):
     """Tiles of the strip (one canvas; arrows and badges are hit-tested here so that nothing
     paints a square background over the thumbnails)."""
 
+    focusable = False            # remark 134: ←/→ already switch the photos
     def __init__(self, strip: "PhotoStrip"):
         super().__init__(strip, bg="card")
         self.strip = strip
@@ -281,6 +282,7 @@ class _HBar(SB.BarMixin, Control):
     thumb with a 12 px track and arrows at both ends; it narrows about 1 s after the pointer leaves.  An arrow
     scrolls by one tile (and repeats while held), a click on the track by a page, the thumb can be dragged.
     The round «‹» / «›» buttons of the strip stay."""
+    focusable = False            # remark 134
 
     H = SB.ZONE_W                  # 12 px zone (the track when widened)
     REST_GAP = 7.5                 # rest line 2.5–4.5 px from the top of the zone (≈ 4 px under the tiles, as before)

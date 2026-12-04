@@ -305,6 +305,7 @@ class FineTuneCard(Box):
         self.reset = Link(self, app.t("process.finetune.reset"), 12.5, "accent_text", bg="card",
                           command=page.reset_finetune)
         self.chev = IconButton(self, "chev_down16", 16, bg="card", command=self.toggle, hover_token="card_hover")
+        self.chev.focusable = False          # remark 134: the whole card header is the stop
         self.sliders = [
             Slider(self, 0, 100, P.DEFAULT_SENSITIVITY, bg="card", command=lambda v: self._live(),
                    on_release=lambda v: page.set_param(sensitivity=int(v))),
@@ -318,6 +319,16 @@ class FineTuneCard(Box):
     def _click(self, e):
         if e.y < S(52):
             self.toggle()
+
+    # remark 134: the card header is one Tab stop; Enter / Space open and close the card
+    focusable = True
+    focus_radius = 8.0
+
+    def focus_rect(self, part) -> tuple:
+        return (0.0, 0.0, self.lw, 64.0 if self.open else self.lh, 8.0)
+
+    def focus_activate(self, part) -> None:
+        self.toggle()
 
     def toggle(self):
         self.open = not self.open
@@ -425,6 +436,11 @@ class ProcessPage(Box):
         self.meta_y = 0.0
         self.pipette_target = "ink"      # remark 66: which eyedropper is active («ink» | «exclude»)
         app.root.bind_all("<ButtonPress-1>", self._outside_press, add="+")
+
+    def focus_areas(self) -> list:
+        """Remark 134: Tab order by areas — toolbar, preview, batch bars and strip, right panel, bottom."""
+        return [self.toolbar, self.preview, self.skip_bar, self.warn_bar, self.ok_bar, self.strip, self.area,
+                self.apply_btn, self.bar]
 
     def _next_tip(self):
         b = self.app.batch

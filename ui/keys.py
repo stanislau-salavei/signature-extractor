@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import string
+import sys
 import tkinter as tk
 from typing import Optional
 
@@ -25,6 +26,7 @@ KEYCODES = {
 }
 
 SHIFT = 0x0001
+ALT = 0x20000 if sys.platform.startswith("win") else 0x0008     # Tk: Alt = Mod1 on X11, 0x20000 on Windows
 
 
 def latin_letter(keysym: str, keycode: int, windowing: str) -> Optional[str]:
@@ -52,10 +54,48 @@ class KeysMixin:
         r.bind_all("<Control-KeyPress>", self._ctrl_key, add="+")
         r.bind_all("<Escape>", self._esc, add="+")
         # stage 4: ← / → switch photos of the batch (screens 2 and 3)
-        r.bind_all("<Left>", lambda e: self._arrow_key(-1), add="+")
-        r.bind_all("<Right>", lambda e: self._arrow_key(1), add="+")
+        r.bind_all("<Left>", lambda e: self._arrow_key(-1, e), add="+")
+        r.bind_all("<Right>", lambda e: self._arrow_key(1, e), add="+")
+        # remark 134: Tab / Shift+Tab over the stops of the screen (replaces Tk's own traversal, which
+        # only knew the text fields), Enter / Space press the focused control, ↑/↓ for sliders and lists
+        # (Tk 8.6 sends Tab as <<NextWindow>> and Shift+Tab as <<PrevWindow>>; <Tab> for older versions)
+        r.bind_all("<Tab>", self._tab_key)
+        r.bind_all("<<NextWindow>>", lambda e: self._tab_key(e, 1))
+        r.bind_all("<<PrevWindow>>", lambda e: self._tab_key(e, -1))
+        for seq in ("<Return>", "<KP_Enter>", "<space>"):
+            r.bind_all(seq, self._activate_key, add="+")
+        r.bind_all("<Up>", lambda e: self._focus_key("up", e), add="+")
+        r.bind_all("<Down>", lambda e: self._focus_key("alt_down" if int(e.state or 0) & ALT else "down", e),
+                   add="+")
+        # (pages bind <ButtonPress-1> on "all" too, and the more specific sequence wins: bind both)
+        r.bind_all("<ButtonPress-1>", self.kbd_focus.mouse, add="+")
+        r.bind_all("<ButtonPress>", self.kbd_focus.mouse, add="+")
 
-    def _arrow_key(self, d):
+    def _tab_key(self, e, d=None):
+        if d is None:
+            d = -1 if int(getattr(e, "state", 0) or 0) & SHIFT else 1
+        if Popup.current is not None:
+            # dialogs: Tk's own traversal between their text fields, as before
+            try:
+                w = e.widget
+                nxt = w.tk_focusNext() if d > 0 else w.tk_focusPrev()
+                if nxt is not None:
+                    self.root.tk.call("tk::TabToWindow", str(nxt))
+            except (tk.TclError, AttributeError, KeyError):
+                log.debug("dialog Tab traversal failed", exc_info=True)
+            return "break"
+        self.kbd_focus.move(d)
+        return "break"
+
+    def _activate_key(self, e):
+        return self.kbd_focus.activate(e)
+
+    def _focus_key(self, name, e):
+        return "break" if self.kbd_focus.key(name, e) else None
+
+    def _arrow_key(self, d, e=None):
+        if self.kbd_focus.key("right" if d > 0 else "left", e):     # remark 134: a focused group / slider
+            return "break"
         if self.batch is None or self.saving or self.overlay_open() or self.page not in ("process", "export"):
             return None
         if isinstance(self.root.focus_get(), tk.Entry) or Popup.current is not None:

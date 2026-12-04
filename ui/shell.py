@@ -33,6 +33,22 @@ class Stepper(Control):
         self.labels, self.active, self.done, self.enabled = list(labels), active, set(done), set(enabled)
         self.redraw()
 
+    # remark 134: every step is its own Tab stop, the active one is skipped
+    def focus_parts(self) -> list:
+        return [i for i in range(len(self.labels)) if i in self.enabled and i != self.active]
+
+    def focus_rect(self, part) -> tuple:
+        x = 3.0
+        for i, sw in enumerate(self.seg_widths()):
+            if i == part:
+                return (x, 3.0, sw, 36.0, 4.0)
+            x += sw + 2
+        return (0.0, 0.0, self.lw, self.lh, 4.0)
+
+    def focus_activate(self, part) -> None:
+        if part in self.enabled and part != self.active:
+            self.on_click(part)
+
     def _seg_at(self, x):
         cx = 3
         for i, w in enumerate(self.seg_widths()):

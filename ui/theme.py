@@ -54,6 +54,9 @@ TOKENS: Dict[str, Tuple[str, str]] = {
     "accent_text": ("#003E92", "#60CDFF"),     # links in tips / «Сбросить»
     "link": ("#005FB8", "#60CDFF"),             # links in «Сведения»
     "on_accent": ("#FFFFFF", "#000000"),
+    # remark 134: keyboard focus ring — 2 px outer, 1 px contrasting line inside it
+    "focus_outer": ("#1A1A1A", "#FFFFFF"),
+    "focus_inner": ("#FFFFFF", "#000000"),
     # remark 37: destructive «Сбросить» button = Windows Terminal reset red #B22222, white text, both themes
     "danger": ("#B22222", "#B22222"),
     "danger_hover": ("#A31F1F", "#BF2E2E"),

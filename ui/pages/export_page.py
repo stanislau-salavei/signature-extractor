@@ -87,6 +87,10 @@ class ExportPage(SaveFlowMixin, Box):
         self._save_cfg = None
         self.bar = ExportBar(self, self)
 
+    def focus_areas(self) -> list:
+        """Remark 134: Tab order by areas — the settings column, the preview, the batch strip, the bottom."""
+        return [self.area, self.preview, self.strip, self.count, self.bar]
+
     # ------------------------------------------------------------------ helpers
     def lang(self):
         return self.app.i18n.lang

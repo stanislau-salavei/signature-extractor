@@ -27,8 +27,29 @@ class Registry:
                 log.debug("Registry.refresh_all: tk.TclError caught", exc_info=True)   # remark 81
 
 
+class FocusRingHook:
+    """Remark 134: the widget that shows the keyboard focus ring (ui/focus.py); its ring is put back after
+    each redraw and moved with it."""
+    widget = None
+    manager = None
+
+    @classmethod
+    def owns(cls, w) -> bool:
+        """``w`` has the keyboard focus with the ring shown (also while it is hidden and re-placed)."""
+        m = cls.manager
+        return m is not None and m.visible and m.current is not None and m.current[0] is w
+
+
 class Box(tk.Canvas):
-    """A themed canvas surface with logical geometry. Subclasses implement ``draw()``."""
+    """A themed canvas surface with logical geometry. Subclasses implement ``draw()``.
+
+    Remark 134 (keyboard focus, ui/focus.py): ``focus_parts()`` lists the Tab stops of the widget
+    (``[None]`` = the whole widget), ``focus_rect(part)`` = (x, y, w, h, radius) the ring goes around,
+    ``focus_activate(part)`` = Enter / Space, ``focus_key(part, key)`` = ←/→/↑/↓ (True when used)."""
+
+    focusable = False
+    focus_ring = True           # False: a text field (the focus is shown by the field itself)
+    focus_radius = 4.0
 
     def __init__(self, master, bg: str = "bg", **kw):
         super().__init__(master, highlightthickness=0, bd=0, bg=Theme.c(bg), takefocus=0,
@@ -50,6 +71,7 @@ class Box(tk.Canvas):
 
     # geometry ---------------------------------------------------------------
     def geom(self, x: float, y: float, w: float, h: float) -> None:
+        moved = (x, y, w, h) != (self.lx, self.ly, self.lw, self.lh) or not self.visible
         changed = (w, h) != (self.lw, self.lh)
         self.lx, self.ly, self.lw, self.lh = x, y, w, h
         X, Y = S(x), S(y)
@@ -57,11 +79,31 @@ class Box(tk.Canvas):
         self.visible = True
         if changed:
             self.redraw()
+        if moved and FocusRingHook.owns(self):
+            FocusRingHook.manager.paint()
 
     def hide(self) -> None:
         if self.visible:
             self.place_forget()
             self.visible = False
+            if FocusRingHook.owns(self):
+                FocusRingHook.manager.paint()
+
+    # keyboard focus (remark 134) ------------------------------------------------
+    def focus_parts(self) -> list:
+        return [None] if self.focusable and not getattr(self, "disabled", False) else []
+
+    def focus_rect(self, part) -> tuple:
+        return (0.0, 0.0, self.lw, self.lh, self.focus_radius)
+
+    def focus_enter(self, part) -> None:
+        self.focus_set()
+
+    def focus_activate(self, part) -> None:
+        pass
+
+    def focus_key(self, part, key: str) -> bool:
+        return False
 
     def set_bg(self, token: str) -> None:
         if token != self.bg_token:
@@ -78,6 +120,8 @@ class Box(tk.Canvas):
                 self.place(x=X, y=Y, width=max(1, S(self.lx + self.lw) - X),
                            height=max(1, S(self.ly + self.lh) - Y))
             self.redraw()
+            if FocusRingHook.owns(self):              # theme change: the strips get the new colours
+                FocusRingHook.manager.paint()
 
     def redraw(self) -> None:
         self.delete("all")
@@ -88,6 +132,8 @@ class Box(tk.Canvas):
             self.draw()
         except Exception:  # never let a drawing bug kill the UI loop
             log.exception("draw failed in %s", type(self).__name__)
+        if FocusRingHook.widget is self:
+            FocusRingHook.manager.paint_inside(self)
 
     def draw(self) -> None:  # pragma: no cover - abstract
         pass
@@ -132,6 +178,8 @@ class Box(tk.Canvas):
 class Control(Box):
     """Interactive surface: hover / pressed / disabled states, command and tooltip."""
 
+    focusable = True
+
     def __init__(self, master, bg: str = "bg", command: Optional[Callable] = None,
                  tooltip: Optional[Callable[[], str]] = None, cursor: str = ""):
         super().__init__(master, bg=bg)
@@ -146,6 +194,11 @@ class Control(Box):
         self.bind("<Leave>", self._on_leave, add="+")
         self.bind("<ButtonPress-1>", self._on_press, add="+")
         self.bind("<ButtonRelease-1>", self._on_release, add="+")
+
+    def focus_activate(self, part) -> None:
+        """Enter / Space (remark 134) = a click."""
+        if not self.disabled and self.command:
+            self.command()
 
     def set_disabled(self, d: bool) -> None:
         if d != self.disabled:

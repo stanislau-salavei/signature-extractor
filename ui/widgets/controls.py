@@ -157,6 +157,13 @@ class Link(Control):
             self.label = t
             self.redraw()
 
+    def focus_rect(self, part) -> tuple:
+        """Remark 134: the text box plus 4 px left / right and 3 px top / bottom, radius 4 (the widget itself
+        may be laid out larger than its text)."""
+        tw = min(self.lw, text_width(self.label, self.px, self.weight) + 1)
+        th = min(self.lh, math.ceil(self.px * 1.15))
+        return (-4.0, (self.lh - th) / 2 - 3, tw + 8, th + 6, 4.0)
+
     def draw(self):
         c = Theme.c(self.color)
         if self.hover and not self.disabled:
@@ -183,6 +190,9 @@ class Toggle(Control):
         self.show_label = show_label
         self.label_fn = label_fn or (lambda v: "")
         self.command = self._flip
+
+    def focus_rect(self, part) -> tuple:
+        return (self.lw - 40, (self.lh - 20) / 2, 40.0, 20.0, 10.0)       # remark 134: the pill
 
     def natural_width(self) -> float:
         if not self.show_label:
@@ -353,6 +363,23 @@ class ComboBox(Control):
                                min_width=self.min_list_width, swatches=sw, on_close=self._closed,
                                context_fn=self.context_fn)
 
+    def focus_key(self, part, key: str) -> bool:
+        """Remark 134: ↑/↓ choose the previous / next item, Alt+↓ opens the list (Enter / Space too)."""
+        if self.disabled:
+            return False
+        if key == "alt_down":
+            self.show_list()
+            return True
+        if key not in ("up", "down"):
+            return False
+        n = len(self.items)
+        i = self.index + (1 if key == "down" else -1)
+        while 0 <= i < n and self.items[i] is None:       # None = a separator
+            i += 1 if key == "down" else -1
+        if 0 <= i < n and i != self.index:
+            self._picked(i)
+        return True
+
     def _closed(self):
         self.open = False
         self.hover = False
@@ -423,7 +450,7 @@ class TextBox(Box):
         self.entry = tk.Entry(self, bd=0, highlightthickness=0, relief="flat",
                               validate="key", validatecommand=vcmd)
         self.entry.insert(0, value)
-        self.entry.bind("<FocusIn>", self._focus_in)
+        self.entry.bind("<FocusIn>", self._focus_in)          # remark 134: a Tab stop without a ring
         self.entry.bind("<FocusOut>", self._focus_out)
         self.entry.bind("<Return>", lambda e: self.apply())
         self.entry.bind("<KP_Enter>", lambda e: self.apply())
@@ -439,7 +466,22 @@ class TextBox(Box):
         for b in (self.clear_btn, self.apply_btn):
             if b is not None:
                 b.bind("<ButtonPress-1>", self._keep_focus, add="+")
+        self.clear_btn.focusable = False                      # remark 134: Tab skips «×», as in Windows
         self._win = None
+
+    focusable = True
+    focus_ring = False
+
+    def focus_enter(self, part) -> None:
+        """Remark 134: Tab into the field — caret in it, the whole text selected."""
+        if not self.focused:
+            self.focused = True
+            self.redraw()
+            self.update_idletasks()
+        self.entry.focus_set()
+        self.after(60, self._check_focus)
+        self.entry.select_range(0, "end")
+        self.entry.icursor("end")
 
     # geometry ---------------------------------------------------------------
     def fit_width(self) -> float:
@@ -633,6 +675,20 @@ class Slider(Control):
         self.value = v
         self.redraw()
 
+    def focus_key(self, part, key: str) -> bool:
+        """Remark 134: ←/↓ one step down, →/↑ one step up (applied at once, like a released drag)."""
+        if self.disabled or key not in ("left", "right", "up", "down"):
+            return False
+        v = max(self.lo, min(self.hi, self.value + (1 if key in ("right", "up") else -1)))
+        if v != self.value:
+            self.value = v
+            self.redraw()
+            if self.on_change:
+                self.on_change(v)
+            if self.on_release:
+                self.on_release(v)
+        return True
+
     def _val_at(self, x_dev):
         x = x_dev / Scale.factor
         t = (x - 10) / max(1, self.lw - 20)
@@ -700,6 +756,18 @@ class Segmented(Control):
         if i != self.index:
             self.index = i
             self.redraw()
+
+    def focus_key(self, part, key: str) -> bool:
+        """Remark 134: one Tab stop for the group, ←/→ choose the segment."""
+        if self.disabled or key not in ("left", "right"):
+            return False
+        i = max(0, min(len(self.labels) - 1, self.index + (1 if key == "right" else -1)))
+        if i != self.index:
+            self.index = i
+            self.redraw()
+            if self.on_select:
+                self.on_select(i)
+        return True
 
     def seg_widths(self, total: Optional[float] = None) -> List[float]:
         n = len(self.labels)
