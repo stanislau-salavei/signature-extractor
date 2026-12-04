@@ -152,6 +152,7 @@ def asset_url_ok(url: str) -> bool:
         p = urlsplit(str(url or ""))
         port = p.port
     except ValueError:
+        log.debug("asset_url_ok: bad address %r", url, exc_info=True)
         return False
     return (p.scheme == "https" and (p.hostname or "").lower() in ASSET_HOSTS and not p.username
             and port in (None, 443))
