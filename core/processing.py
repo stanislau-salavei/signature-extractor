@@ -214,8 +214,34 @@ def _orientation(meta: Image.Image, path: Path) -> int:
     return meta.getexif().get(0x0112, 1)
 
 
-def load_image(path: Path) -> Tuple[Image.Image, Optional[float]]:
-    """Load an approved format. Returns (RGB/RGBA image, DPI or None). Raises ImageLoadError."""
+# Remark 132: a JPEG bigger than the working copy is decoded already reduced (libjpeg DCT scaling 1/2, 1/4, 1/8),
+# never below the working size, so a 48 MP photo no longer needs a full-size decode.  The image then carries
+# the size of the photo as stored (upright) in ``info[SOURCE_SIZE_KEY]``; prepare_photo keeps the same scale,
+# working size and DPI as for a full decode.
+SOURCE_SIZE_KEY = "se_source_size"
+JPEG_REDUCED_FLAGS = {2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4, 8: cv2.IMREAD_REDUCED_COLOR_8}
+
+
+def jpeg_reduction(size: Tuple[int, int], max_side: Optional[int]) -> int:
+    """Largest DCT reduction (1, 2, 4, 8) that keeps the longer side at or above ``max_side``."""
+    if not max_side:
+        return 1
+    longer = max(size)
+    for f in (8, 4, 2):
+        if longer // f >= max_side:
+            return f
+    return 1
+
+
+def source_size(img: Image.Image) -> Tuple[int, int]:
+    """Size of the photo as stored (upright), also for a reduced decode (remark 132)."""
+    return tuple(img.info.get(SOURCE_SIZE_KEY, img.size))
+
+
+def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image, Optional[float]]:
+    """Load an approved format. Returns (RGB/RGBA image, DPI or None). Raises ImageLoadError.
+    ``max_side`` (remark 132): the working size the caller needs — a larger JPEG may come back reduced
+    (never below it), with the stored size in ``info[SOURCE_SIZE_KEY]``; see :func:`source_size`."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED_EXT:
@@ -230,14 +256,26 @@ def load_image(path: Path) -> Tuple[Image.Image, Optional[float]]:
         # DPI and EXIF orientation are read with Pillow (metadata only), pixels with OpenCV.
         dpi = None
         orientation = 1
+        stored, reduce = None, 1
         try:
             with Image.open(path) as meta:
                 dpi = read_dpi(meta)
                 orientation = _orientation(meta, path)
+                if meta.format == "JPEG" and meta.mode in ("RGB", "L"):   # CMYK keeps the full decode
+                    stored = meta.size
+                    reduce = jpeg_reduction(stored, max_side)
         except Exception:
             log.debug("metadata read failed for %s", path, exc_info=True)
         data = np.fromfile(str(path), dtype=np.uint8)
-        arr = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
+        arr = None
+        if reduce > 1 and data.size:
+            # the EXIF turn is applied below, as for the full decode
+            arr = cv2.imdecode(data, JPEG_REDUCED_FLAGS[reduce] | cv2.IMREAD_IGNORE_ORIENTATION)
+            if arr is None or max(arr.shape[:2]) < max_side:
+                log.debug("reduced JPEG decode unusable for %s, decoding in full", path)
+                arr, reduce = None, 1
+        if arr is None:
+            arr = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
         if arr is None:
             raise ImageLoadError(path.name)
         if arr.dtype != np.uint8:  # 16-bit PNG / TIFF
@@ -248,7 +286,11 @@ def load_image(path: Path) -> Tuple[Image.Image, Optional[float]]:
             img = Image.fromarray(cv2.cvtColor(arr, cv2.COLOR_BGRA2RGBA), "RGBA")
         else:
             img = Image.fromarray(cv2.cvtColor(arr[:, :, :3], cv2.COLOR_BGR2RGB), "RGB")
-        return apply_orientation(img, orientation), dpi
+        img = apply_orientation(img, orientation)
+        if reduce > 1:
+            w, h = stored
+            img.info[SOURCE_SIZE_KEY] = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+        return img, dpi
     except ImageLoadError:
         raise
     except Exception as exc:
@@ -333,6 +375,9 @@ class ProcessResult:
 
 
 def prepare_photo(img: Image.Image, dpi: Optional[float], name: str) -> Photo:
+    """Working copy (longer side at most WORK_MAX_SIDE).  ``scale`` is always working px / stored px, also
+    when load_image decoded a JPEG reduced (remark 132)."""
+    sw, sh = source_size(img)
     rgb_img = img
     if img.mode == "RGBA":  # transparent areas -> white paper
         bg = Image.new("RGB", img.size, (255, 255, 255))
@@ -340,11 +385,12 @@ def prepare_photo(img: Image.Image, dpi: Optional[float], name: str) -> Photo:
         rgb_img = bg
     elif img.mode != "RGB":
         rgb_img = img.convert("RGB")
-    w, h = rgb_img.size
     scale = 1.0
-    if max(w, h) > WORK_MAX_SIDE:
-        scale = WORK_MAX_SIDE / max(w, h)
-        rgb_img = rgb_img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.LANCZOS)
+    if max(sw, sh) > WORK_MAX_SIDE:
+        scale = WORK_MAX_SIDE / max(sw, sh)
+        target = (max(1, round(sw * scale)), max(1, round(sh * scale)))
+        if rgb_img.size != target:
+            rgb_img = rgb_img.resize(target, Image.Resampling.LANCZOS)
     rgb = np.asarray(rgb_img, dtype=np.uint8)
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
     return Photo(name=name, stem=Path(name).stem, image=rgb_img, dpi=dpi, scale=scale, rgb=rgb, lab=lab)

@@ -89,7 +89,7 @@ class OpenFlowMixin:
             photo_path = scan.photos[0]
 
             def load():
-                img, dpi = P.load_image(photo_path)
+                img, dpi = P.load_image(photo_path, P.WORK_MAX_SIDE)   # remark 132
                 return img, dpi, photo_path.name
             go = lambda: self.start_processing(load)   # noqa: E731
         if scan.skipped_other:

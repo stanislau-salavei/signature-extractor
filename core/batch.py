@@ -439,7 +439,7 @@ def process_job(job: Job, state: EditState, photo: Optional[P.Photo]):
     if photo is None:
         if job.path is None:
             raise P.ImageLoadError(job.name)
-        img, dpi = P.load_image(job.path)
+        img, dpi = P.load_image(job.path, P.WORK_MAX_SIDE)   # remark 132
     try:                                                 # remark 131: a read photo that fails here is not «damaged»
         if photo is None:
             photo = P.prepare_photo(img, dpi, job.path.name)
