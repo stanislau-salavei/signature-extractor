@@ -3,6 +3,7 @@ Every call is a silent no-op on other systems / older Windows."""
 from __future__ import annotations
 
 import logging
+import os
 import platform
 import subprocess
 import sys
@@ -157,12 +158,18 @@ def installer_command(path) -> list:
     return [str(path), *INSTALLER_UPDATE_ARGS]
 
 
+def explorer_exe() -> str:
+    """Remark 150: Explorer by its full path (%WINDIR%\\explorer.exe), not looked up through the search path."""
+    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows"
+    return str(Path(windir) / "explorer.exe")
+
+
 def reveal_file(path) -> bool:
     """Remark 128: Explorer with ``path`` selected (other systems: its folder)."""
     path = Path(path)
     try:
         if sys.platform.startswith("win"):
-            subprocess.Popen(f'explorer /select,"{path}"')      # noqa: S602 — a path we created, quoted
+            subprocess.Popen(f'"{explorer_exe()}" /select,"{path}"')      # noqa: S602 — paths we created, quoted
         else:
             subprocess.Popen(["xdg-open", str(path.parent)])
         return True

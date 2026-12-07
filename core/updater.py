@@ -48,16 +48,27 @@ def clean_url(value: str) -> str:
 
 def api_url() -> str:
     """``releases/latest`` of the project; the environment variable SE_UPDATE_API replaces it (update tests
-    against a separate test repository, the published releases are not touched).  A value that is not an
-    http(s) address is ignored with a warning in the log (remark 93)."""
+    against a separate test repository, the published releases are not touched).  Remark 150: only an https
+    address is accepted (plain http only for a local test server on this computer: localhost / 127.0.0.1 / ::1);
+    anything else is ignored with a warning in the log (remark 93)."""
     raw = os.environ.get(API_ENV)
     if raw is None or not raw.strip(_TRIM):
         return API_LATEST
     v = clean_url(raw)
-    if v.startswith(("https://", "http://")) and not any(c.isspace() for c in v):
+    if not any(c.isspace() for c in v) and (v.startswith("https://") or _local_http(v)):
         return v
-    log.warning("%s ignored (not an http(s) address): %r; using %s", API_ENV, raw, API_LATEST)
+    log.warning("%s ignored (not an https address): %r; using %s", API_ENV, raw, API_LATEST)
     return API_LATEST
+
+
+def _local_http(url: str) -> bool:
+    """Remark 150: http:// to this computer only (the update tests run a local server)."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        log.debug("_local_http: bad address %r", url, exc_info=True)
+        return False
+    return p.scheme == "http" and (p.hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
 
 
 def is_latest_endpoint(url: str) -> bool:

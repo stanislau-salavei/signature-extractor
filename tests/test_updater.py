@@ -125,7 +125,9 @@ def test_api_url_unset_or_blank_is_project_without_warning(monkeypatch, caplog):
 
 
 @pytest.mark.parametrize("raw", ["api.github.com/repos/x/y/releases/latest", "file:///etc/passwd",
-                                 "https://api.github.com/repos/x y/releases/latest", "ftp://x"])
+                                 "https://api.github.com/repos/x y/releases/latest", "ftp://x",
+                                 "http://api.github.com/repos/x/y/releases/latest",      # remark 150: https only
+                                 "http://evil.example/releases/latest", "http://127.0.0.1.evil.example/x"])
 def test_api_url_rejected_is_warned(monkeypatch, caplog, raw):
     caplog.set_level(logging.DEBUG, logger="core.updater")
     monkeypatch.setenv(U.API_ENV, raw)
@@ -234,6 +236,9 @@ def test_update_api_env_override(monkeypatch):
     assert U.api_url() == test
     monkeypatch.setenv(U.API_ENV, "file:///etc/passwd")
     assert U.api_url() == U.API_LATEST
+    for local in ("http://127.0.0.1:8123/repos/o/r/releases/latest", "http://localhost:9/releases/latest"):
+        monkeypatch.setenv(U.API_ENV, local)                 # remark 150: a local test server only
+        assert U.api_url() == local
 
 
 def test_release_tag_and_asset_names_match_updater():
