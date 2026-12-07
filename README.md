@@ -39,6 +39,22 @@ Many photos at once: select several files or a whole folder, and they are proces
 <p><img src="docs/images/dark_en.png" alt="Processing screen in the dark theme"></p>
 </details>
 
+## Screenshots
+
+Real screenshots of the app in the light theme, made with a synthetic sample signature.
+
+**Processing:** the before/after comparison, the crop frame and the filters.
+
+<p><img src="docs/images/process_en.png" alt="Processing screen with a sample signature: the photo on the left, the result on a transparent background on the right, filters in the right panel"></p>
+
+**Export:** signature size and color, formats, and a preview of the saved file with its size.
+
+<p><img src="docs/images/export_en.png" alt="Export screen: size, color and format cards on the left, the preview of the PNG file with its dimensions on the right"></p>
+
+**Settings:** theme, language and export defaults.
+
+<p><img src="docs/images/settings_en.png" alt="Settings page: appearance and export defaults"></p>
+
 ## Formats
 
 | Format | What you get | Use for |
