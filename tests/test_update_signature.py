@@ -73,10 +73,14 @@ def test_malformed_keys_and_signatures():
     assert S.parse_signature("\n" + S.b64(b"\1" * 64) + "\n") == b"\1" * 64
 
 
-def test_placeholder_key_is_clearly_marked():
-    assert "PLACEHOLDER" in S.UPDATE_PUBLIC_KEY
-    assert S.embedded_key() is None                       # not checked until Stanislau puts the real key in
+REAL_PUBLIC_KEY = "iTTpC7hT2LpZ1seHsq+8tYzLifzxK4OLb7GCRWHBNf8="     # 2026-12-07, secret UPDATE_SIGNING_KEY
+
+
+def test_real_key_is_built_in():
+    assert S.UPDATE_PUBLIC_KEY == REAL_PUBLIC_KEY
+    assert S.embedded_key() == S.unb64(REAL_PUBLIC_KEY, 32)  # signatures are checked
     assert S.embedded_key(S.b64(b"\2" * 32)) == b"\2" * 32
+    assert S.embedded_key("PLACEHOLDER-not-a-key") is None
 
 
 # ------------------------------------------------------------------ updater
@@ -125,10 +129,16 @@ def test_check_signature_unreadable_sig_is_bad(tmp_path):
     assert U.check_signature(_rel(), p, lambda u: b"garbage", pub) == U.SIG_BAD
 
 
-def test_transition_no_key_or_no_sig_still_installs(tmp_path, caplog):
+def test_built_in_key_rejects_a_signature_of_another_key(tmp_path):
+    p, _pub, sig = _signed(tmp_path)                       # signed with a test key, not the app's key
+    assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_BAD and not p.exists()
+
+
+def test_transition_no_key_or_no_sig_still_installs(tmp_path, caplog, monkeypatch):
     p, pub, sig = _signed(tmp_path)
+    monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", "PLACEHOLDER-not-a-key")
     with caplog.at_level("WARNING"):
-        assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_NO_KEY          # the placeholder key
+        assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_NO_KEY          # a placeholder key
         assert U.check_signature(_rel(sig_url=None), p, lambda u: sig, pub) == U.SIG_UNSIGNED
     assert p.exists()
     assert "placeholder" in caplog.text and "has no .sig asset" in caplog.text
@@ -214,6 +224,7 @@ def test_sign_and_verify(tool, tmp_path, monkeypatch, capsys):
     exe = tmp_path / "SignatureExtractor-9.0-setup.exe"
     exe.write_bytes(os.urandom(70_000))
     monkeypatch.setenv(tool.ENV, S.b64(seed))
+    monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", "PLACEHOLDER-not-a-key")
     assert tool.main(["sign", str(exe)]) == 0                 # placeholder key: signed, with a warning
     assert "::warning" in capsys.readouterr().out
     sig = S.parse_signature((tmp_path / (exe.name + ".sig")).read_text())

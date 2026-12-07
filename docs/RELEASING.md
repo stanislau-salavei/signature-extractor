@@ -92,13 +92,17 @@ Remark 129: the app checks an Ed25519 signature (`SignatureExtractor-X.Y.Z-setup
 before it starts the installer. A `.sig` that does not match the key built into the app means the update is
 deleted and not installed.
 
-Once, on the owner's own computer (never on a shared machine, never in a chat):
+**Current key:** made on 2026-12-07. The private key is the repository secret `UPDATE_SIGNING_KEY`; the public
+key is `UPDATE_PUBLIC_KEY` in `core/signing.py`. CI signs every build with it.
+
+To make a new pair (first set-up, or when the key leaked or was lost), on the owner's own computer (never on a
+shared machine, never in a chat):
 
 1. `python packaging/sign_update.py keygen` writes the **private** key into `update_signing_key.secret` (never
    overwritten, never printed; `*.secret` is in `.gitignore`) and prints the **public** key.
 2. GitHub → **Settings → Secrets and variables → Actions → New repository secret**: name `UPDATE_SIGNING_KEY`,
    value = the one line from that file.
-3. Replace the placeholder `UPDATE_PUBLIC_KEY` in `core/signing.py` with the printed public key (44 characters,
+3. Replace `UPDATE_PUBLIC_KEY` in `core/signing.py` with the printed public key (44 characters,
    ending in `=`), commit and push to `develop`.
 4. Keep the key file offline, or delete it once the secret is saved. Whoever has it can sign updates; if it leaks,
    make a new pair and repeat steps 2–3.
@@ -107,7 +111,9 @@ Once, on the owner's own computer (never on a shared machine, never in a chat):
 `python packaging/sign_update.py verify INSTALLER` checks a `.sig` with the key built into the app.
 `sign` (used by CI) refuses a key that does not belong to the built-in public key.
 
-Transition: until the app has a real public key, or when a release has no `.sig` (older releases, or the secret
-is not set), the update is still installed after the SHA-256 check and a warning goes to the log. Signatures
-protect users only from the first version that has the real public key built in, so the key should be in place
-before that version is released.
+A new pair means versions with the old public key reject updates signed with the new one (the error
+«Не удалось проверить подлинность обновления»); their users have to download the new version from GitHub once.
+
+Transition: a release without a `.sig` (older releases, or a build without the secret) is still installed after
+the SHA-256 check, and a warning goes to the log. Signatures protect users from the first version that has the
+real public key built in (the version after 1.0.2); versions up to 1.0.2 do not check signatures.

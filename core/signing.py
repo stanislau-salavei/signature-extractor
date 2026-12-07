@@ -5,9 +5,10 @@ CI signs ``SignatureExtractor-<ver>-setup.exe`` with the private key from the Gi
 ``SignatureExtractor-<ver>-setup.exe.sig`` (one line: base64 of the 64-byte signature).  The app checks it
 with :data:`UPDATE_PUBLIC_KEY` before starting the installer (core/updater.py, ``check_signature``).
 
-Transition (documented in docs/RELEASING.md): while :data:`UPDATE_PUBLIC_KEY` is the placeholder, or a
-release has no ``.sig`` asset, the update is still installed after the SHA-256 check (a warning in the log).
-A release with a ``.sig`` that does not match a real key is never installed.
+The real key is built in since 2026-12-07.  A release with a ``.sig`` that does not match it is never
+installed.  Transition (documented in docs/RELEASING.md): a release without a ``.sig`` asset (older releases)
+is still installed after the SHA-256 check, with a warning in the log; :func:`embedded_key` returns None (no
+check) only for a value that is not a key, e.g. a placeholder.
 
 Only verification runs in the app; signing and key generation are used by packaging/sign_update.py."""
 from __future__ import annotations
@@ -23,10 +24,9 @@ from typing import BinaryIO, Iterable, Optional, Tuple, Union
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------------------------------------
-# PLACEHOLDER — not a key.  Replace with the public key printed by
-#     python packaging/sign_update.py keygen
-# (base64 of 32 bytes, 44 characters ending in «=»).  Until then signatures are not checked.
-UPDATE_PUBLIC_KEY = "PLACEHOLDER-replace-with-the-Ed25519-public-key-from-sign_update.py-keygen"
+# The public key of the update signing key pair (made with ``python packaging/sign_update.py keygen``,
+# 2026-12-07); its private key is the repository secret UPDATE_SIGNING_KEY.  base64 of 32 bytes.
+UPDATE_PUBLIC_KEY = "iTTpC7hT2LpZ1seHsq+8tYzLifzxK4OLb7GCRWHBNf8="
 # ---------------------------------------------------------------------------------------------------------
 
 SIG_SUFFIX = ".sig"
