@@ -113,7 +113,7 @@ def test_processing_failure_is_not_a_damaged_file(app, monkeypatch):
     app.open_paths([app.photo_path])
     assert pump(app, until=lambda: current_dialog() is not None, timeout=20)
     dlg = current_dialog()
-    assert dlg.title == "Не удалось открыть файл" and app.page == "import"
+    assert dlg.title == "Не удалось обработать фото" and app.page == "import"           # remark 141
     assert _body(dlg) == "Не удалось обработать фото «sheet.png». Попробуйте другое фото или сообщите об ошибке."
     _close()
 
@@ -124,6 +124,7 @@ def test_a_damaged_file_keeps_its_message(app):
     app.open_paths([bad])
     assert pump(app, until=lambda: current_dialog() is not None, timeout=20)
     assert _body(current_dialog()).startswith("Файл «broken.jpg» повреждён или не относится")
+    assert current_dialog().title == "Не удалось открыть файл"                         # remark 141: unchanged
     _close()
 
 
@@ -132,7 +133,11 @@ def test_open_error_body_texts(app):
     assert app.open_error_body(P.ImageLoadError("b.png")).startswith("Файл «b.png» повреждён")
     assert app.open_error_body(RuntimeError("x"), "c.png").startswith("Файл «c.png» повреждён")
     app.set_language_pref("en")
+    assert app.open_error_title(P.ProcessingError("a.png")) == "Не удалось обработать фото"   # remark 141
+    assert app.open_error_title(P.ImageLoadError("b.png")) == "Не удалось открыть файл"
+    assert app.open_error_title(RuntimeError("x")) == "Не удалось открыть файл"
     try:
+        assert app.open_error_title(P.ProcessingError("a.png")) == "Couldn't process the photo"
         assert app.open_error_body(P.ProcessingError("a.png")) == \
             "Couldn't process the photo “a.png”. Try another photo or report the problem."
     finally:

@@ -174,6 +174,7 @@ dialog.apply_all.body,14,Настройки панели этого фото б�
 dialog.apply_all.ok,14,Применить,Apply,Remark 38 (2026-11-18): Primary (blue) button of dialog.apply_all.
 errors.open.title,29,Не удалось открыть файл,Can't open the file,
 errors.open.body,29,"Файл «{file}» повреждён или не относится к поддерживаемым форматам JPG, PNG, BMP, TIFF, WebP и HEIC","“{file}” is damaged or isn't a supported format (JPG, PNG, BMP, TIFF, WebP, or HEIC)",
+errors.process.title,29,Не удалось обработать фото,Couldn't process the photo,"Remark 141 (2026-12-07): title of the window with errors.process.body (the photo was read, but processing it failed). errors.open.title stays for a damaged or unsupported file. Approved 2026-12-07."
 errors.process.body,29,Не удалось обработать фото «{file}». Попробуйте другое фото или сообщите об ошибке.,Couldn't process the photo “{file}”. Try another photo or report the problem.,"Remark 131 (2026-12-04): the photo was read, but processing it failed (an error in the app, not a damaged file). Same window as errors.open.body (title errors.open.title, button common.ok)."
 errors.save.title,31,Не удалось сохранить файлы,Couldn't save the files,
 errors.save.body,31,Папка недоступна или защищена от записи,The folder isn't available or is read-only,
