@@ -1,3 +1,4 @@
 # Stage 6: build tools (Windows, GitHub Actions); runtime libraries are in ../requirements.txt
+-c constraints-win.txt     # remark 148: the exact versions (also read by Dependabot)
 pyinstaller>=6.10
 pyinstaller-hooks-contrib>=2024.8

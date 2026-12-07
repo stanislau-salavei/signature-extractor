@@ -355,7 +355,7 @@ def test_r94_constraints_pin_every_requirement():
     for f in ("requirements.txt", "requirements-dev.txt", "packaging/requirements-build.txt"):
         for line in (ROOT / f).read_text(encoding="utf-8").splitlines():
             line = line.split("#")[0].strip()
-            if line and not line.startswith("-r"):
+            if line and not line.startswith(("-r", "-c")):
                 name = re.split(r"[<>=!~ ]", line)[0].lower().replace("_", "-")
                 assert name in pins, (f, name)
     wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
@@ -380,3 +380,16 @@ def test_d7_pytest_not_a_runtime_requirement():
     assert "pytest" not in req
     dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
     assert "-r requirements.txt" in dev and re.search(r"^pytest\b", dev, re.M)
+
+
+# ================================================================== 148: Dependabot
+def test_r148_dependabot_weekly_into_develop():
+    cfg = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    blocks = cfg.split("- package-ecosystem: ")[1:]
+    eco = {b.split("\n", 1)[0].strip('"'): b for b in blocks}
+    assert set(eco) == {"pip", "github-actions"}
+    for b in eco.values():
+        assert 'target-branch: "develop"' in b and 'interval: "weekly"' in b and "groups:" in b
+    assert 'directory: "/packaging"' in eco["pip"]
+    build = (ROOT / "packaging" / "requirements-build.txt").read_text(encoding="utf-8")
+    assert "-c constraints-win.txt" in build          # Dependabot finds the exact versions through it
