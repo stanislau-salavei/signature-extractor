@@ -32,7 +32,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60     # remark 146: the whole test suite runs first
     outputs:
       version: ${{ steps.build.outputs.version }}
       installer: ${{ steps.build.outputs.installer }}
@@ -62,9 +62,9 @@ jobs:
           ruff check .
           python -m pytest -q tests/test_code_quality.py -k "ruff_clean or zip_strict or lazy_imports"
 
-      - name: Unit tests without UI
-        # remark 137: the tests are grouped by module (packaging, updater, window size) instead of by stage
-        run: python -m pytest -q tests/test_packaging.py tests/test_updater.py tests/test_window_geom.py -k "not ui_"
+      - name: Tests (the whole suite, remark 146)
+        # remark 146: every test, the UI ones too, on Windows (the runner has a desktop session for Tk)
+        run: python -m pytest -q -p no:cacheprovider -ra --durations=10
 
       - name: Inno Setup
         shell: pwsh

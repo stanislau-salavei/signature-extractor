@@ -169,5 +169,5 @@ Shared pieces:
 Only one Tk root may live at a time in a test process: images are bound to the first root. Tests that need
 another window size resize the shared `app` instead of creating a second one.
 
-CI (`build-installer.yml`, Windows) runs ruff, a set of non-UI tests (packaging, updater, window size), the build, a smoke test of the built
-program and the installer screenshots. The full suite runs locally before every push.
+CI (`build-installer.yml`, Windows) runs ruff, the whole test suite (remark 146), the build, a smoke test of the built
+program and the installer screenshots. The full suite also runs locally before every push.

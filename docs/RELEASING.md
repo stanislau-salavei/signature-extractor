@@ -39,7 +39,7 @@ python -m pytest -q tests
 ```
 
 Run the full suite (the UI tests need a display; see [ARCHITECTURE.md](ARCHITECTURE.md#tests)). CI on Windows runs
-ruff, a set of non-UI tests, the build and a smoke test of the built program. A manual run of the workflow
+ruff, the whole test suite (remark 146), the build and a smoke test of the built program. A manual run of the workflow
 (**Actions → Build installer → Run workflow** on `develop`, or `gh workflow run build-installer.yml --ref develop`)
 gives a test installer as the artifact `SignatureExtractor-X.Y.Z-setup`; nothing is published.
 
