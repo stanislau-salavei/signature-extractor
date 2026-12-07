@@ -1,9 +1,14 @@
 """Remark 129: Ed25519 signature of the update installer (RFC 8032, pure Python, no extra dependency).
 
-CI signs ``SignatureExtractor-<ver>-setup.exe`` with the private key from the GitHub secret
-``UPDATE_SIGNING_KEY`` (packaging/sign_update.py) and publishes the signature next to it as
-``SignatureExtractor-<ver>-setup.exe.sig`` (one line: base64 of the 64-byte signature).  The app checks it
-with :data:`UPDATE_PUBLIC_KEY` before starting the installer (core/updater.py, ``check_signature``).
+CI signs ``SignatureExtractor-<ver>-setup.exe`` of a release (tag) build with the private key from the GitHub
+secret ``UPDATE_SIGNING_KEY`` (packaging/sign_update.py) and publishes the signature next to it as
+``SignatureExtractor-<ver>-setup.exe.sig``.  The app checks it with :data:`UPDATE_PUBLIC_KEY` before starting
+the installer (core/updater.py, ``check_signature``).
+
+Remark 145: the version is signed too.  The signed bytes are :class:`UpdatePayload` = ``PAYLOAD_HEADER`` +
+``"version <ver>\n"`` + the installer, and the ``.sig`` file is two lines, ``version <ver>`` and the base64 of
+the 64-byte signature.  The app checks the signature against the version of the release it is offered, so an
+old signed installer can't be passed off as a newer version.
 
 The real key is built in since 2026-12-07.  The signature is mandatory (remark 140): a release without a
 ``.sig`` asset, or with a ``.sig`` that does not match the key, is never installed (docs/RELEASING.md).
@@ -38,6 +43,30 @@ SQRT_M1 = pow(2, (P - 1) // 4, P)
 
 class SignatureError(ValueError):
     """Malformed key or signature."""
+
+
+PAYLOAD_HEADER = b"Signature Extractor update\n"     # remark 145: never change (old apps check against it)
+
+
+class UpdatePayload:
+    """Remark 145: the signed bytes — :data:`PAYLOAD_HEADER`, ``version <ver>`` and the installer (read in
+    chunks, as often as needed)."""
+
+    def __init__(self, version: str, installer: Union[str, Path, bytes]):
+        version = str(version).strip()
+        if not version or not version.isascii() or any(c.isspace() for c in version):
+            raise SignatureError(f"bad version {version!r}")
+        self.version = version
+        self.installer = installer if isinstance(installer, (bytes, bytearray)) else Path(installer)
+
+    def chunks(self) -> Iterable[bytes]:
+        yield PAYLOAD_HEADER + f"version {self.version}\n".encode("ascii")
+        yield from _chunks(self.installer)
+
+
+def sig_text(version: str, signature: bytes) -> str:
+    """The ``.sig`` file of remark 145."""
+    return f"version {version}\n{b64(signature)}\n"
 
 
 def _inv(x: int) -> int:
@@ -117,7 +146,10 @@ def _secret_expand(seed: bytes) -> Tuple[int, bytes]:
     return a, h[32:]
 
 
-def _chunks(message: Union[bytes, BinaryIO, Path]) -> Iterable[bytes]:
+def _chunks(message: Union[bytes, BinaryIO, Path, UpdatePayload]) -> Iterable[bytes]:
+    if isinstance(message, UpdatePayload):
+        yield from message.chunks()
+        return
     if isinstance(message, (bytes, bytearray)):
         yield bytes(message)
         return
@@ -197,9 +229,20 @@ def embedded_key(text: str = None) -> Optional[bytes]:
         return None
 
 
-def parse_signature(text: str) -> bytes:
-    """The ``.sig`` asset: base64 of 64 bytes on the first non-empty line."""
+def _sig_lines(text: str):
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
-    if not lines:
+    version = next((ln[len("version "):].strip() for ln in lines if ln.startswith("version ")), None)
+    rest = [ln for ln in lines if not ln.startswith("version ")]
+    if not rest:
         raise SignatureError("empty signature file")
-    return unb64(lines[0], 64)
+    return version, rest[0]
+
+
+def parse_signature(text: str) -> bytes:
+    """The ``.sig`` asset: base64 of 64 bytes on the first non-empty line that is not ``version …``."""
+    return unb64(_sig_lines(text)[1], 64)
+
+
+def signed_version(text: str) -> Optional[str]:
+    """Remark 145: the ``version …`` line of a ``.sig`` (None if it has none)."""
+    return _sig_lines(text)[0]

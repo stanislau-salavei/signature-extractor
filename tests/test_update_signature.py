@@ -88,10 +88,15 @@ def _rel(sig_url="https://github.com/o/r/releases/download/v9/SignatureExtractor
     return U.Release("9.0", "https://github.com/i.exe", "SignatureExtractor-9.0-setup.exe", None, "", "", sig_url)
 
 
-def _signed(tmp_path, seed=b"\7" * 32, data=b"MZ" + b"q" * 5000):
+def _sig(seed, data, version="9.0"):
+    """Remark 145: the .sig of ``data`` as release ``version`` (``version …`` line + base64)."""
+    return S.sig_text(version, S.sign(seed, S.UpdatePayload(version, data))).encode()
+
+
+def _signed(tmp_path, seed=b"\7" * 32, data=b"MZ" + b"q" * 5000, version="9.0"):
     p = tmp_path / "SignatureExtractor-9.0-setup.exe"
     p.write_bytes(data)
-    return p, S.public_key(seed), (S.b64(S.sign(seed, data)) + "\n").encode()
+    return p, S.public_key(seed), _sig(seed, data, version)
 
 
 def test_parse_release_finds_the_sig_asset():
@@ -145,6 +150,51 @@ def test_r140_no_sig_or_no_key_is_bad(tmp_path, caplog, monkeypatch):
     assert U.SIG_INSTALL == {U.SIG_OK}
 
 
+def test_r145_the_version_is_signed(tmp_path, caplog):
+    seed = b"\7" * 32
+    p, pub, sig = _signed(tmp_path, seed, version="9.0")
+    assert U.check_signature(_rel(), p, lambda u: sig, pub) == U.SIG_OK
+    # an installer signed as 8.0 offered as release 9.0 (replay of an old signed file)
+    p, pub, old = _signed(tmp_path, seed, version="8.0")
+    with caplog.at_level("WARNING"):
+        assert U.check_signature(_rel(), p, lambda u: old, pub) == U.SIG_BAD and not p.exists()
+    assert "for version '8.0'" in caplog.text
+    # … with the version line rewritten: the signature no longer matches
+    p, pub, old = _signed(tmp_path, seed, version="8.0")
+    forged = old.replace(b"version 8.0", b"version 9.0")
+    assert U.check_signature(_rel(), p, lambda u: forged, pub) == U.SIG_BAD and not p.exists()
+    # a .sig of the old format (only the signature of the file, before remark 145)
+    p, pub, _ = _signed(tmp_path, seed)
+    bare = (S.b64(S.sign(seed, p.read_bytes())) + "\n").encode()
+    assert U.check_signature(_rel(), p, lambda u: bare, pub) == U.SIG_BAD and not p.exists()
+
+
+def test_r145_payload_format_is_fixed():
+    """Changing these bytes would make every app refuse every update: never change them."""
+    pl = S.UpdatePayload("1.0.3", b"MZ")
+    assert b"".join(pl.chunks()) == b"Signature Extractor update\nversion 1.0.3\nMZ"
+    assert S.sig_text("1.0.3", b"\1" * 64) == "version 1.0.3\n" + S.b64(b"\1" * 64) + "\n"
+    assert S.signed_version(S.sig_text("1.0.3", b"\1" * 64)) == "1.0.3"
+    assert S.parse_signature(S.sig_text("1.0.3", b"\1" * 64)) == b"\1" * 64
+    for bad in ("", " ", "1.0 3", "1.0.3\nx", "версия"):
+        with pytest.raises(S.SignatureError):
+            S.UpdatePayload(bad, b"")
+
+
+def test_r145_sign_update_and_the_app_agree(tool, tmp_path, monkeypatch):
+    """End to end as in CI and in the app: sign_update.py sign --version → updater.check_signature."""
+    seed = os.urandom(32)
+    exe = tmp_path / "SignatureExtractor-9.0-setup.exe"
+    exe.write_bytes(os.urandom(50_000))
+    monkeypatch.setenv(tool.ENV, S.b64(seed))
+    monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", S.b64(S.public_key(seed)))
+    assert tool.main(["sign", str(exe), "--version", "9.0"]) == 0
+    sig = (tmp_path / (exe.name + ".sig")).read_bytes()
+    assert U.check_signature(_rel(), exe, lambda u: sig) == U.SIG_OK        # the key built into the app
+    rel = U.Release("9.1", "https://github.com/i.exe", exe.name, None, "", "", "https://github.com/i.sig")
+    assert U.check_signature(rel, exe, lambda u: sig) == U.SIG_BAD
+
+
 # ------------------------------------------------------------------ the update dialog
 class _Resp(io.BytesIO):
     def __init__(self, data):
@@ -158,8 +208,8 @@ def test_update_dialog_refuses_a_bad_signature(tmp_path, case):
     with fresh_app(tmp_path) as app:
         data = b"MZ" + b"z" * 200_000
         seed = b"\5" * 32
-        good = (S.b64(S.sign(seed, data)) + "\n").encode()
-        sig = good if case == "ok" else (S.b64(S.sign(b"\6" * 32, data)) + "\n").encode()
+        good = _sig(seed, data)
+        sig = good if case == "ok" else _sig(b"\6" * 32, data)
         up = app.updates
         sha = hashlib.sha256(data).hexdigest()
         def fetcher(u):
@@ -233,11 +283,15 @@ def test_sign_and_verify(tool, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", "PLACEHOLDER-not-a-key")
     assert tool.main(["sign", str(exe)]) == 0                 # placeholder key: signed, with a warning
     assert "::warning" in capsys.readouterr().out
-    sig = S.parse_signature((tmp_path / (exe.name + ".sig")).read_text())
-    assert S.verify(S.public_key(seed), exe, sig)
+    text = (tmp_path / (exe.name + ".sig")).read_text()
+    assert S.signed_version(text) == tool.VERSION                # remark 145: core/version.py by default
+    assert S.verify(S.public_key(seed), S.UpdatePayload(tool.VERSION, exe), S.parse_signature(text))
+    assert not S.verify(S.public_key(seed), exe, S.parse_signature(text))      # the bare file is not what is signed
     monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", S.b64(S.public_key(seed)))
     assert tool.main(["verify", str(exe)]) == 0
-    assert tool.main(["sign", str(exe)]) == 0
+    assert tool.main(["sign", str(exe), "--version", "9.0"]) == 0
+    assert S.signed_version((tmp_path / (exe.name + ".sig")).read_text()) == "9.0"
+    assert tool.main(["verify", str(exe)]) == 0 and tool.main(["verify", str(exe), "--version", "9.1"]) == 1
     monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", S.b64(S.public_key(b"\1" * 32)))
     with pytest.raises(SystemExit):                            # the secret is not the app's key
         tool.main(["sign", str(exe)])
@@ -252,14 +306,34 @@ def test_ci_signs_with_the_secret_and_fails_a_release_without_it():
     wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
     step = wf.split("- name: Sign the installer (Ed25519, remark 129)")[1].split("- name:")[0]
     assert "UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}" in step
-    assert "::warning" in step and "exit 0" in step and "packaging/sign_update.py sign" in step
-    # remark 140: a tag (release) build without the secret fails, and the draft release requires the .sig
-    assert 'StartsWith("refs/tags/v")' in step and "::error" in step and "exit 1" in step
-    assert step.index("exit 1") < step.index("exit 0")
-    assert wf.index("Sign the installer") < wf.index("Smoke test of the built program")
+    # remark 145: only tag (release) builds are signed, with the version, and the result is verified
+    assert "if: startsWith(github.ref, 'refs/tags/v')" in step
+    assert "VERSION: ${{ steps.build.outputs.version }}" in step
+    assert "packaging/sign_update.py sign $exe --version $env:VERSION" in step
+    assert "packaging/sign_update.py verify $exe --version $env:VERSION" in step
+    assert wf.count("secrets.UPDATE_SIGNING_KEY") == 1          # the key is given to no other step
+    # remark 140: a tag build without the secret fails, and the draft release requires the .sig
+    assert "::error" in step and "exit 1" in step and "exit 0" not in step
+    assert wf.index("Check the tag matches the version") < wf.index("Sign the installer") < \
+        wf.index("Smoke test of the built program")
     assert "dist/${{ steps.build.outputs.installer }}.sig" in wf
     draft = wf.split("- name: Draft release")[1]
     assert 'test -f "out/$INSTALLER.sig" ||' in draft and '"out/$INSTALLER.sig")' in draft and "--draft" in draft
+
+
+def test_r145_workflow_input_is_not_pasted_into_a_script():
+    wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
+    run_lines = [ln for ln in wf.splitlines() if "${{ github.event.inputs" in ln]
+    assert run_lines == ["          INPUT_VERSION: ${{ github.event.inputs.version }}     "
+                         "# remark 145: an input is never pasted into the script"]
+    assert "$v -notmatch '^[0-9]+(\\.[0-9]+){1,3}$'" in wf
+
+
+def test_r145_releasing_doc():
+    doc = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    assert "delete it once the secret is saved" not in doc
+    assert "backup of the key file in a password manager" in doc
+    assert "only release (tag `v*`) builds" in doc and "Rulesets" in doc
 
 
 def test_private_key_files_are_ignored():

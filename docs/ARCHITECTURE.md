@@ -71,7 +71,7 @@ main.py ─► ui.app.App (window, pages, dialogs)      ◄─ Tk main thread on
 | `i18n.py` | the RU/EN text table and Russian plurals |
 | `logs.py` | the rotating log file `signature_extractor.log` (81) |
 | `updater.py` | update check, download, SHA-256 and signature check (stage 5, 129, 138) |
-| `signing.py` | Ed25519 verification in pure Python and the built-in public key (129) |
+| `signing.py` | Ed25519 verification in pure Python and the built-in public key (129); the signed payload includes the version (145) |
 | `release_notes.py` | the «What's changed» list of a release for the update dialog (124) |
 | `window_geom.py` | window size between launches, no Tk (92) |
 | `version.py` | `VERSION`, the repository and licence addresses (the only place they are written) |

@@ -2,8 +2,10 @@
 #
 # * pull request into develop or main / manual run (workflow_dispatch, optional «version» for a test build of
 #   another version, e.g. 1.0.1 for the update test repository) → artifact «SignatureExtractor-<ver>-setup»
-#   with the installer, its .sha256 and (when the secret UPDATE_SIGNING_KEY is set) its .sig.  Nothing is published.
-#   A tag build without the secret fails: the app installs only signed updates (remark 140).
+#   with the installer and its .sha256.  Nothing is published, nothing is signed (remark 145: only release builds
+#   are signed, so no signed installer ever exists outside a release).
+#   A tag build is signed with the secret UPDATE_SIGNING_KEY (version included); without it the build fails: the
+#   app installs only signed updates (remark 140).
 # * push of a tag v* (only on the user's command) → the same build plus a DRAFT release with both files and
 #   the approved notes from docs/release_notes/<tag>.md; the user presses «Publish» himself.
 name: Build installer
@@ -94,31 +96,13 @@ jobs:
       - name: Build (PyInstaller onedir + installer + SHA-256)
         id: build
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}     # remark 145: an input is never pasted into the script
         run: |
-          $v = "${{ github.event.inputs.version }}"
+          $v = $env:INPUT_VERSION
+          if ($v -and $v -notmatch '^[0-9]+(\.[0-9]+){1,3}$') { throw "version must look like 1.0.3, not '$v'" }
           if ($v) { python packaging/build.py --version $v } else { python packaging/build.py }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Sign the installer (Ed25519, remark 129)
-        # the private key is the repository secret UPDATE_SIGNING_KEY (docs/RELEASING.md).  Without it a test
-        # build goes on unsigned with a warning; a tag (release) build fails, because the app refuses an update
-        # without a valid .sig (remark 140)
-        shell: pwsh
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          $exe = "dist\${{ steps.build.outputs.installer }}"
-          if (-not $env:UPDATE_SIGNING_KEY) {
-            if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
-              Write-Output "::error title=Release not signed::The secret UPDATE_SIGNING_KEY is not set; a release must carry a .sig (remark 140)."
-              exit 1
-            }
-            Write-Output "::warning title=Installer not signed::The secret UPDATE_SIGNING_KEY is not set, so there is no .sig for this build."
-            exit 0
-          }
-          python packaging/sign_update.py sign $exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "$exe.sig")) { throw "no $exe.sig after signing" }
 
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -126,6 +110,31 @@ jobs:
         run: |
           $want = "v${{ steps.build.outputs.version }}"
           if ("${{ github.ref_name }}" -ne $want) { throw "tag ${{ github.ref_name }} != $want (core/version.py)" }
+
+      - name: Sign the installer (Ed25519, remark 129)
+        # remark 145: only a release (tag v*) build is signed, and the signature covers its version.  The private
+        # key is the repository secret UPDATE_SIGNING_KEY (docs/RELEASING.md); it is not given to any other build.
+        # A tag build without it fails, because the app refuses an update without a valid .sig (remark 140)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          $exe = "dist\${{ steps.build.outputs.installer }}"
+          if (-not $env:UPDATE_SIGNING_KEY) {
+            Write-Output "::error title=Release not signed::The secret UPDATE_SIGNING_KEY is not set; a release must carry a .sig (remark 140)."
+            exit 1
+          }
+          python packaging/sign_update.py sign $exe --version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$exe.sig")) { throw "no $exe.sig after signing" }
+          python packaging/sign_update.py verify $exe --version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Not a release build, not signed
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: echo "::notice title=Not signed::Only release (tag v*) builds are signed (remark 145)."
 
       - name: Smoke test of the built program
         shell: pwsh

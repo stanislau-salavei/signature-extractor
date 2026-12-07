@@ -275,7 +275,7 @@ def _controller(app, tmp_path, data=b"MZ" + b"y" * 300_000, sha=None, latest="1.
         if url.endswith(".sha256"):
             return f"{sha}  SignatureExtractor-{latest}-setup.exe".encode()
         if url.endswith(".sig"):
-            return (signing.b64(signing.sign(_TEST_SEED, data)) + "\n").encode()
+            return signing.sig_text(latest, signing.sign(_TEST_SEED, signing.UpdatePayload(latest, data))).encode()
         return json.dumps(_rel_json(latest)).encode()
     up.fetcher = fetcher
     up.signing_key = signing.public_key(_TEST_SEED)

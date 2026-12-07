@@ -56,6 +56,15 @@ git push origin main
 
 If `--ff-only` refuses, `main` has commits that are not in `develop`; sort that out first, never force-push `main`.
 
+Remark 145: GitHub rulesets protect `main` and the `v*` tags (**Settings → Rules → Rulesets**):
+
+* `main`: no force-push and no deletion, for everyone; only a repository admin (the owner) may update it, so the
+  fast-forward push above works for the owner and for nobody else;
+* tags `v*`: no deletion and no moving an existing tag, for everyone; only a repository admin may create one.
+
+A tag pushed by mistake therefore can't be deleted or moved; pick the next version instead (or, if it really
+must go, switch the tag ruleset off for that one step on GitHub, then on again).
+
 ## 5. Tag
 
 On `main`, create an annotated tag and push only that tag:
@@ -71,8 +80,9 @@ The tag push starts `.github/workflows/build-installer.yml`. It
 
 * checks that the tag equals `"v" + VERSION` from `core/version.py` (otherwise the build fails);
 * builds the installer and its `.sha256`, and signs it into `.sig` with the secret `UPDATE_SIGNING_KEY`
-  (see [Update signing key](#update-signing-key)). **A tag build without the secret fails**, and the draft job
-  refuses to create a release without the `.sig`;
+  (see [Update signing key](#update-signing-key)); the signature covers the version too (remark 145). Only a tag
+  build is signed. **A tag build without the secret fails**, and the draft job refuses to create a release
+  without the `.sig`;
 * creates a **draft** release `vX.Y.Z` with these files and the body `docs/release_notes/vX.Y.Z.md` plus the
   SHA-256 line. Without the notes file the job fails.
 
@@ -96,8 +106,18 @@ is deleted and not installed («Не удалось проверить подл�
 `.sig`; never upload an installer to a release by hand without its `.sig`.
 
 **Current key:** made on 2026-12-07. The private key is the repository secret `UPDATE_SIGNING_KEY`; the public
-key is `UPDATE_PUBLIC_KEY` in `core/signing.py`. CI signs every build with it (test builds without the secret,
-e.g. from a fork, are unsigned with a warning; they cannot be installed through the update check).
+key is `UPDATE_PUBLIC_KEY` in `core/signing.py`. Remark 145: CI signs **only release (tag `v*`) builds**; pull
+request and manual builds are never signed, so a signed installer exists only inside a release.
+
+What is signed (remark 145): the bytes `Signature Extractor update` + newline + `version X.Y.Z` + newline + the
+installer (`core.signing.UpdatePayload`). The `.sig` file has two lines: `version X.Y.Z` and the base64 of the
+signature. The app checks the signature against the version of the release it is offered (the tag without `v`),
+so an older signed installer can't be offered as a newer version. Never change this format: every installed
+version would refuse every update.
+
+For an update test with the test repository, sign the test build on your own computer:
+`python packaging/sign_update.py sign SignatureExtractor-X.Y.Z-setup.exe --version X.Y.Z` with
+`UPDATE_SIGNING_KEY` set in that shell only.
 
 To make a new pair (first set-up, or when the key leaked or was lost), on the owner's own computer (never on a
 shared machine, never in a chat):
@@ -108,12 +128,14 @@ shared machine, never in a chat):
    value = the one line from that file.
 3. Replace `UPDATE_PUBLIC_KEY` in `core/signing.py` with the printed public key (44 characters,
    ending in `=`), commit and push to `develop`.
-4. Keep the key file offline, or delete it once the secret is saved. Whoever has it can sign updates; if it leaks,
-   make a new pair and repeat steps 2–3.
+4. Keep a backup of the key file in a password manager and nowhere else (not in the repository, not in a cloud
+   folder, not in a chat), then remove the file from the disk. Whoever has it can sign updates; if it leaks, make
+   a new pair and repeat steps 2–3.
 
 `python packaging/sign_update.py pubkey` prints the public key of `$UPDATE_SIGNING_KEY`;
-`python packaging/sign_update.py verify INSTALLER` checks a `.sig` with the key built into the app.
-`sign` (used by CI) refuses a key that does not belong to the built-in public key.
+`python packaging/sign_update.py verify INSTALLER [--version X.Y.Z]` checks a `.sig` with the key built into the
+app (by default against the version written in the `.sig`). `sign INSTALLER --version X.Y.Z` (used by CI; the
+default version is `core/version.py`) refuses a key that does not belong to the built-in public key.
 
 A new pair means versions with the old public key reject updates signed with the new one (the error
 «Не удалось проверить подлинность обновления»); their users have to download the new version from GitHub once.

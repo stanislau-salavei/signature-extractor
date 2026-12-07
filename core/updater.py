@@ -352,6 +352,7 @@ SIG_INSTALL = frozenset({SIG_OK})   # remark 140: the signature is mandatory, no
 def check_signature(rel: Release, path: Path, fetcher: Callable[[str], bytes] = None,
                     key: Optional[bytes] = None) -> str:
     """Remark 129: the Ed25519 signature of the downloaded installer (after the SHA-256 check).
+    Remark 145: the signature covers the version too; it must be the version of ``rel``.
     Remark 140: the signature is mandatory.  A release without a ``.sig`` asset, a ``.sig`` that cannot be
     downloaded or read, a signature that does not match, or an app without a valid key all give ``SIG_BAD``,
     and the file is deleted (see docs/RELEASING.md)."""
@@ -362,8 +363,12 @@ def check_signature(rel: Release, path: Path, fetcher: Callable[[str], bytes] = 
             raise signing.SignatureError("the app has no valid public key")
         if not rel.sig_url:
             raise signing.SignatureError(f"release {rel.version} has no {signing.SIG_SUFFIX} asset")
-        sig = signing.parse_signature(fetcher(rel.sig_url).decode("ascii", "replace"))
-        ok = signing.verify(key, Path(path), sig)
+        text = fetcher(rel.sig_url).decode("ascii", "replace")
+        sig = signing.parse_signature(text)
+        if signing.signed_version(text) != rel.version:           # remark 145: the version is signed too
+            raise signing.SignatureError(f"the .sig is for version {signing.signed_version(text)!r}, "
+                                         f"the release is {rel.version!r}")
+        ok = signing.verify(key, signing.UpdatePayload(rel.version, path), sig)
     except Exception:
         log.warning("update signature of %s missing or could not be read", rel.version, exc_info=True)
         ok = False
