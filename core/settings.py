@@ -8,6 +8,11 @@ that is really damaged is kept as ``settings.broken-<date>.json`` next to it bef
 skipped and the rest of the file is kept.  ``name_template`` = None means «language default» («подпись_{имя}» / ``signature_{name}``);
 ``save_folder`` = None is replaced at the start by «Documents\\Подписи» / «Documents\\Signatures» in the language of
 that launch and then stays (remark 83).
+
+Remark 144: several windows of the program may be open at once.  Each window writes only the keys it changed
+since its last read or write: under a short lock file (``settings.lock``) the file is read again, the changed
+keys are put into it and the result is written.  So a colour added in one window is not lost when another
+window saves its window size.  Loading, migrations and «Сбросить» write the whole file.
 """
 from __future__ import annotations
 
@@ -193,6 +198,9 @@ def valid_custom_size(s: Any) -> bool:
 LIST_ITEM_RULES = {"custom_colors": valid_custom_color, "custom_sizes": valid_custom_size}
 READ_ATTEMPTS = 4                   # remark 128: a locked file is read again (antivirus / OneDrive)
 READ_RETRY_S = 0.25
+LOCK_NAME = "settings.lock"         # remark 144: one window writes at a time
+LOCK_WAIT_S = 2.0
+LOCK_STALE_S = 10.0                 # a lock file left by a crashed window is ignored after this
 
 
 class SettingsManager:
@@ -202,7 +210,10 @@ class SettingsManager:
         self.first_run = False          # test hook (remark 108): no settings.json before this start
         self.reset_notice: Optional[Path] = None   # remark 128: copy of a damaged file (the UI tells the user)
         self.read_failed = False        # remark 128: the file exists but couldn't be read — never overwrite it
+        self._full_save = True          # remark 144: loading and migrations write the whole file
         self._load(list(argv) if argv is not None else sys.argv[1:])
+        self._full_save = False
+        self._base: Dict[str, Any] = copy.deepcopy(self.data)   # remark 144: values as last read / written
 
     def _read_text(self) -> Optional[str]:
         """The file's text; ``None`` if it still can't be read after :data:`READ_ATTEMPTS` tries."""
@@ -328,11 +339,83 @@ class SettingsManager:
             log.exception("cannot write settings")
 
     def save(self) -> None:
+        """Remark 144: write the keys this window changed into the file as it is now (see the module doc)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock = self._lock()
+        try:
+            out = self.data if getattr(self, "_full_save", True) else self._merged()
+            self._write(out)
+            if hasattr(self, "_base"):
+                self._base = copy.deepcopy(self.data)
+        finally:
+            self._unlock(lock)
+
+    def changed_keys(self) -> List[str]:
+        """Remark 144: keys whose value differs from the last read / write of this window."""
+        base = getattr(self, "_base", {})
+        return [k for k, v in self.data.items() if k not in base or base[k] != v]
+
+    def _merged(self) -> Dict[str, Any]:
+        """The file as it is now (valid keys only, unknown keys kept) with this window's changes on top.
+        If the file can't be read, this window's data is written as it is."""
+        try:
+            disk = json.loads(self.path.read_bytes().decode("utf-8-sig"))
+            if not isinstance(disk, dict):
+                raise ValueError("settings root is not an object")
+        except FileNotFoundError:
+            return self.data
+        except (OSError, ValueError):
+            log.warning("settings: the file couldn't be read before saving; this window's settings are written",
+                        exc_info=True)
+            return self.data
+        out = {k: v for k, v in disk.items() if k not in DEFAULT_SETTINGS}
+        changed = set(self.changed_keys())
+        for k, v in self.data.items():
+            if k not in changed and k in disk and _valid(k, disk[k]):
+                out[k] = disk[k]
+            else:
+                out[k] = v
+        return out
+
+    def _lock(self) -> Optional[Path]:
+        """Remark 144: create ``settings.lock`` (wait up to :data:`LOCK_WAIT_S`; a stale one is removed).
+        Returns its path, or None if it couldn't be taken (the save goes on without it)."""
+        lock = self.path.with_name(LOCK_NAME)
+        end = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return lock
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+                        log.warning("settings: removing a stale %s", LOCK_NAME)
+                        lock.unlink()
+                        continue
+                except OSError:
+                    log.debug("settings: lock check failed", exc_info=True)
+                if time.monotonic() > end:
+                    log.warning("settings: %s is held by another window; saving without it", LOCK_NAME)
+                    return None
+                time.sleep(0.02)
+            except OSError:
+                log.warning("settings: cannot create %s; saving without it", LOCK_NAME, exc_info=True)
+                return None
+
+    @staticmethod
+    def _unlock(lock: Optional[Path]) -> None:
+        if lock is None:
+            return
+        try:
+            lock.unlink()
+        except OSError:
+            log.warning("settings: cannot remove %s", lock, exc_info=True)
+
+    def _write(self, data: Dict[str, Any]) -> None:
         fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix="settings_", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=2)
+                json.dump(data, f, ensure_ascii=False, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.path)
@@ -384,7 +467,11 @@ class SettingsManager:
         self.data = copy.deepcopy(DEFAULT_SETTINGS)
         self.data.update(keep)
         self.data["settings_version"] = SETTINGS_VERSION
-        self._safe_save()
+        self._full_save = True          # remark 144: a reset writes every key, also those other windows changed
+        try:
+            self._safe_save()
+        finally:
+            self._full_save = False
 
     def effective_language(self) -> str:
         lang = self.data.get("language", "system")

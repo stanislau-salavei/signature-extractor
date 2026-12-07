@@ -67,7 +67,7 @@ main.py ─► ui.app.App (window, pages, dialogs)      ◄─ Tk main thread on
 | `history.py` | the undo/redo stack |
 | `state.py` | `AppState`, see above |
 | `worker.py` | `Worker`, see above |
-| `settings.py` | `%APPDATA%\Signature Extractor\settings.json`: defaults, atomic write, recovery of a damaged file (128) |
+| `settings.py` | `%APPDATA%\Signature Extractor\settings.json`: defaults, atomic write, recovery of a damaged file (128), several windows: each writes only its changed keys into the re-read file under `settings.lock` (144) |
 | `i18n.py` | the RU/EN text table and Russian plurals |
 | `logs.py` | the rotating log file `signature_extractor.log` (81) |
 | `updater.py` | update check, download, SHA-256 and signature check (stage 5, 129, 138) |

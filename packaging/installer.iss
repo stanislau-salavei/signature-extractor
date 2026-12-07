@@ -363,6 +363,7 @@ var
 begin
   Dir := ExpandConstant('{userappdata}\Signature Extractor');
   DeleteFile(Dir + '\settings.json');
+  DeleteFile(Dir + '\settings.lock');   { remark 144: left only if a window crashed while saving }
   DelTree(Dir + '\settings_*.tmp', False, True, False);
   DelTree(Dir + '\signature_extractor.log*', False, True, False);
   { remark 149: the copies of a damaged settings file kept by remark 128 }

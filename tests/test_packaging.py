@@ -196,6 +196,7 @@ def test_iss_uninstall_remove_settings():
     assert "'\\settings.json'" in body and "settings_*.tmp" in body                  # core/settings.Settings.save
     assert f"'\\{L.LOG_NAME}*'" in body                                              # log + .1 … .3 backups
     assert "'\\settings.broken-*.json'" in body                                      # remark 149 (copies of remark 128)
+    assert "DeleteFile(Dir + '\\settings.lock')" in body                                 # remark 144
     # core/updater.update_dir (remark 138) and the temp folder older versions downloaded to
     assert "{localappdata}\\Signature Extractor\\updates'" in body
     assert "GetTempDir + 'SignatureExtractor-update'" in body
