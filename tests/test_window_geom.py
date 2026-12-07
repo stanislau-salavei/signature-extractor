@@ -69,7 +69,8 @@ def test_r92_settings_key_valid_and_kept_on_reset(tmp_path, monkeypatch):
 
 # ================================================================== remark 92: real window (X display)
 def _make_app(tmp, window):
-    if not os.environ.get("DISPLAY"):
+    from tests.ui_helpers import has_display
+    if not has_display():
         pytest.skip("no X display")
     os.environ["APPDATA"] = os.environ["USERPROFILE"] = str(tmp)
     os.environ["LANG"] = "ru_RU.UTF-8"

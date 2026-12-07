@@ -500,8 +500,8 @@ def test_danger_button_tokens(app_small):
 
 
 def test_r97_photo_cache_limited_by_bytes(monkeypatch):
-    import os
-    if not os.environ.get("DISPLAY"):
+    from tests.ui_helpers import has_display
+    if not has_display():
         pytest.skip("no X display")
     import tkinter as tk
     from PIL import Image

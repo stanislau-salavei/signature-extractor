@@ -1,9 +1,9 @@
 """ui/dialogs/*: in-window dialogs, the colour dialog, text wrapping."""
-import os
 import time
 from pathlib import Path
 
 import pytest
+from tests.ui_helpers import has_display
 
 
 
@@ -63,7 +63,7 @@ def test_rgb_layout(settings_app):
 
 
 def test_wrap_keeps_glued_punctuation_with_its_word():
-    if not os.environ.get("DISPLAY"):
+    if not has_display():
         pytest.skip("no X display")
     import tkinter as tk
     from ui.dialogs.content import wrap_runs

@@ -8,11 +8,16 @@ import time
 import pytest
 
 
+def has_display() -> bool:
+    """Remark 146: Windows always has a desktop for Tk (the CI runner too); elsewhere an X display is needed."""
+    return os.name == "nt" or bool(os.environ.get("DISPLAY"))
+
+
 @contextlib.contextmanager
 def fresh_app(tmp, settings=None, raw=None, lang="ru", theme="light", size="1280x720"):
     """A new App with ``settings`` (dict, merged into theme/language) or ``raw`` (exact file bytes/text)
     in ``tmp``/Signature Extractor/settings.json; environment restored afterwards."""
-    if not os.environ.get("DISPLAY"):
+    if not has_display():
         pytest.skip("no X display")
     old = {k: os.environ.get(k) for k in ("APPDATA", "USERPROFILE", "LANG", "LOCALAPPDATA")}
     os.environ["APPDATA"] = os.environ["USERPROFILE"] = os.environ["LOCALAPPDATA"] = str(tmp)

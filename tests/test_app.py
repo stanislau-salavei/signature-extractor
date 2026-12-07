@@ -8,6 +8,7 @@ import time
 import pytest
 from PIL import Image
 from PIL import ImageDraw
+from tests.ui_helpers import has_display
 
 
 
@@ -240,7 +241,7 @@ def test_language_switch_retranslates_everything(app):
 
 # ================================================================== remark 92: real window (X display)
 def _make_app(tmp, window):
-    if not os.environ.get("DISPLAY"):
+    if not has_display():
         pytest.skip("no X display")
     os.environ["APPDATA"] = os.environ["USERPROFILE"] = str(tmp)
     os.environ["LANG"] = "ru_RU.UTF-8"
