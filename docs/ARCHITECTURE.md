@@ -54,7 +54,7 @@ main.py ─► ui.app.App (window, pages, dialogs)      ◄─ Tk main thread on
 | module | role |
 |---|---|
 | `processing.py` | the extraction pipeline per photo: `ProcessParams` → `process()` → `ProcessResult` (mask, crop, preview). Re-exports the names moved out in remark 136, so `core.processing.X` still works |
-| `image_io.py` | reading photos: supported types, the 50 MB limit, EXIF orientation, DPI, HEIC, reduced JPEG decoding of very large photos (132) |
+| `image_io.py` | reading photos: supported types, the 50 MB limit, EXIF orientation, DPI, HEIC, reduced JPEG decoding of very large photos (132); size read from the header first, above 500 MP refused, every other format reduced to the working size right after decoding (143) |
 | `ink.py` | the automatic ink colour (Lab groups of dark pixels; blue/violet ink vs. grey print) |
 | `auto_frame.py` | the automatic crop frame: ink groups, table cells, long lines |
 | `doubts.py` | «Требует внимания»: when the result is uncertain (remark 48) |

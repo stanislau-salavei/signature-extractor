@@ -140,6 +140,8 @@ class OpenFlowMixin:
             name = exc.args[0]
         if isinstance(exc, P.ProcessingError):
             return self.t("errors.process.body", file=name)
+        if isinstance(exc, P.ImageTooLargeError):         # remark 143: above 500 megapixels
+            return self.t("errors.too_many_pixels.body", mp=exc.megapixels)
         return self.t("errors.open.body", file=name)
 
     def process_job(self, job: Job, background: bool = False, on_first: bool = False):

@@ -91,15 +91,18 @@ def test_result_frame_eraser_and_export_unchanged(pair):
         assert _iou(aa, ab) > 0.95
 
 
-def test_small_jpeg_and_png_decode_as_before(tmp_path):
+def test_jpeg_that_cant_be_dct_reduced_is_reduced_after_decoding(tmp_path):
     p = _photo(tmp_path / "small.jpg", 6, size=(4000, 3000))       # 4000 // 2 < 3200 → full decode
     img, _ = P.load_image(p, P.WORK_MAX_SIDE)
-    assert img.size == (3000, 4000) and P.SOURCE_SIZE_KEY not in img.info
+    assert img.size == (2400, 3200) and P.source_size(img) == (3000, 4000)      # remark 143
     full, _ = P.load_image(p)
-    assert np.array_equal(np.asarray(img), np.asarray(full))
-    png = tmp_path / "big.png"
-    Image.new("RGB", (7000, 100), (240, 240, 240)).save(png)
-    assert P.load_image(png, P.WORK_MAX_SIDE)[0].size == (7000, 100)
+    assert full.size == (3000, 4000) and P.SOURCE_SIZE_KEY not in full.info
+    a, b = P.prepare_photo(full, 300, "s.jpg"), P.prepare_photo(img, 300, "s.jpg")
+    assert (a.size, a.scale) == (b.size, b.scale)
+    assert np.abs(a.rgb.astype(np.int16) - b.rgb.astype(np.int16)).mean() < 1.0
+    small = tmp_path / "fits.jpg"
+    Image.new("RGB", (3200, 100), (240, 240, 240)).save(small)
+    assert P.SOURCE_SIZE_KEY not in P.load_image(small, P.WORK_MAX_SIDE)[0].info   # already the working size
 
 
 @pytest.mark.parametrize("size, f", [((3200, 10), 1), ((6399, 10), 1), ((6400, 10), 2), ((12800, 9600), 4),

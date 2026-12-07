@@ -40,6 +40,8 @@ ADDED = {
     "update.not_genuine.title", "update.not_genuine.body",
     # (141) the title of the processing-failed window
     "errors.process.title",
+    # (143) a photo above 500 megapixels
+    "errors.too_many_pixels.body",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

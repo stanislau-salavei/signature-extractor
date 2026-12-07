@@ -45,6 +45,8 @@ from core.image_io import (  # noqa: F401  (remark 136: core.processing keeps th
     heif_available,
     HEIF_EXT,
     ImageLoadError,
+    ImageTooLargeError,
+    MAX_PIXELS,
     is_supported_image,
     JPEG_REDUCED_FLAGS,
     jpeg_reduction,

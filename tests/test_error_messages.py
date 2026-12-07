@@ -135,11 +135,16 @@ def test_open_error_body_texts(app):
     assert app.open_error_title(P.ProcessingError("a.png")) == "Не удалось обработать фото"   # remark 141
     assert app.open_error_title(P.ImageLoadError("b.png")) == "Не удалось открыть файл"
     assert app.open_error_title(RuntimeError("x")) == "Не удалось открыть файл"
+    assert app.open_error_body(P.ImageTooLargeError("d.png", 612)) == \
+        "Фото слишком большое (612 Мп). Уменьшите его или отсканируйте с меньшим разрешением."   # remark 143
+    assert app.open_error_title(P.ImageTooLargeError("d.png", 612)) == "Не удалось открыть файл"
     app.set_language_pref("en")
     try:
         assert app.open_error_title(P.ProcessingError("a.png")) == "Couldn't process the photo"
         assert app.open_error_body(P.ProcessingError("a.png")) == \
             "Couldn't process the photo “a.png”. Try another photo or report the problem."
+        assert app.open_error_body(P.ImageTooLargeError("d.png", 612)) == \
+            "The photo is too large (612 MP). Make it smaller or scan it at a lower resolution."   # remark 143
     finally:
         app.set_language_pref("ru")
 

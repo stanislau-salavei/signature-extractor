@@ -1,10 +1,12 @@
 """Reading photos (remark 136, from core/processing.py): supported files, the 50 MB limit, EXIF orientation,
-DPI, HEIC through pi-heif and the reduced JPEG decode of remark 132."""
+DPI, HEIC through pi-heif, the reduced JPEG decode of remark 132 and the pixel limit of remark 143."""
 from __future__ import annotations
 
 import io
 import logging
 import math
+import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
@@ -51,8 +53,42 @@ WORK_MAX_SIDE = 3200
 FALLBACK_DPI = 300.0
 
 
+# Remark 143: the size is read from the file header first; a photo above this is refused (a 50 MB PNG or TIFF
+# can hold billions of pixels).  Pillow's own guard is set to the same limit: it warns above it and raises
+# DecompressionBombError above twice it, which is reported the same way, not swallowed.
+MAX_PIXELS = 500_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+
 class ImageLoadError(Exception):
     """File is damaged or is not a supported image (dialog 29)."""
+
+
+class ImageTooLargeError(ImageLoadError):
+    """Remark 143: more than :data:`MAX_PIXELS` pixels.  ``args`` = (file name, megapixels)."""
+
+    @property
+    def megapixels(self) -> int:
+        return self.args[1]
+
+
+def _open(path: Path) -> Image.Image:
+    """Image.open without Pillow's DecompressionBombWarning: :func:`check_pixels` decides (remark 143)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+        return Image.open(path)
+
+
+def check_pixels(name: str, w: int, h: int) -> None:
+    """Remark 143: raise :class:`ImageTooLargeError` for a photo above :data:`MAX_PIXELS`."""
+    if w * h > MAX_PIXELS:
+        raise ImageTooLargeError(name, round(w * h / 1e6))
+
+
+def _bomb_pixels(exc: Exception) -> int:
+    """Megapixels named in Pillow's DecompressionBombError text («Image size (N pixels) exceeds …»)."""
+    m = re.search(r"\((\d+) pixels\)", str(exc))
+    return round(int(m.group(1)) / 1e6) if m else round(2 * MAX_PIXELS / 1e6)
 
 
 # --------------------------------------------------------------------------- inputs
@@ -215,6 +251,52 @@ def jpeg_reduction(size: Tuple[int, int], max_side: Optional[int]) -> int:
     return 1
 
 
+def working_target(size: Tuple[int, int], max_side: Optional[int]) -> Optional[Tuple[int, int]]:
+    """Remark 143: the working size (as in processing.prepare_photo) when ``size`` is bigger, else None."""
+    w, h = size
+    if not max_side or max(w, h) <= max_side:
+        return None
+    s = max_side / max(w, h)
+    return max(1, round(w * s)), max(1, round(h * s))
+
+
+PILLOW_REDUCE_MODES = {"RGB", "RGBA", "L", "LA"}
+
+
+def _exif_orientation(img: Image.Image) -> int:
+    try:
+        return img.getexif().get(0x0112, 1)
+    except Exception:  # broken EXIF must not stop loading
+        log.debug("exif orientation failed", exc_info=True)
+        return 1
+
+
+def _reduced_by_pillow(pil: Image.Image, target: Tuple[int, int], orientation: int) -> Image.Image:
+    """Remark 143: decode and reduce to ``target`` in one go (Pillow keeps only the full-size decode; RGBA is
+    reduced premultiplied, so hidden pixels leave no fringe), then turn upright.  The stored size, upright,
+    goes to ``info[SOURCE_SIZE_KEY]``."""
+    w, h = pil.size
+    img = pil.resize(target, Image.Resampling.LANCZOS)     # no reducing_gap: no big in-between copy
+    if img.mode in ("L", "LA"):
+        img = img.convert("RGBA" if img.mode == "LA" else "RGB")
+    if orientation in ORIENTATION_TRANSPOSE:
+        img = apply_orientation(img, orientation)
+    img.info[SOURCE_SIZE_KEY] = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+    return img
+
+
+def _onto_white(bgra: np.ndarray) -> np.ndarray:
+    """BGRA (8 or 16 bit) on white paper → BGR of the same depth (remark 143, before the reduction)."""
+    top = 65535 if bgra.dtype == np.uint16 else 255
+    wide = np.uint64 if top == 65535 else np.uint32
+    out = np.empty(bgra.shape[:2] + (3,), bgra.dtype)
+    for y in range(0, bgra.shape[0], 256):              # in strips: no full-size wide copy
+        part = bgra[y:y + 256]
+        alpha = part[:, :, 3:4].astype(wide)
+        out[y:y + 256] = (part[:, :, :3].astype(wide) * alpha + top * (top - alpha)) // top
+    return out
+
+
 def source_size(img: Image.Image) -> Tuple[int, int]:
     """Size of the photo as stored (upright), also for a reduced decode (remark 132)."""
     return tuple(img.info.get(SOURCE_SIZE_KEY, img.size))
@@ -223,7 +305,10 @@ def source_size(img: Image.Image) -> Tuple[int, int]:
 def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image, Optional[float]]:
     """Load an approved format. Returns (RGB/RGBA image, DPI or None). Raises ImageLoadError.
     ``max_side`` (remark 132): the working size the caller needs — a larger JPEG may come back reduced
-    (never below it), with the stored size in ``info[SOURCE_SIZE_KEY]``; see :func:`source_size`."""
+    (never below it), with the stored size in ``info[SOURCE_SIZE_KEY]``; see :func:`source_size`.
+    Remark 143: any other format (and a JPEG that can't be DCT-reduced) larger than ``max_side`` is reduced to the
+    working size right after decoding, before any copy is made; a photo above :data:`MAX_PIXELS` raises
+    :class:`ImageTooLargeError` before its pixels are decoded."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED_EXT:
@@ -232,22 +317,37 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
         if suffix in HEIF_EXT:
             if not heif_available():
                 raise ImageLoadError(path.name)
-            pil = Image.open(path)
+            pil = _open(path)
+            check_pixels(path.name, *pil.size)
+            dpi = read_dpi(pil)
+            target = working_target(pil.size, max_side)
+            if target and pil.mode in PILLOW_REDUCE_MODES:      # remark 143
+                return _reduced_by_pillow(pil, target, _exif_orientation(pil)), dpi
             pil.load()
-            return _normalize(pil), read_dpi(pil)
+            return _normalize(pil), dpi
         # DPI and EXIF orientation are read with Pillow (metadata only), pixels with OpenCV.
         dpi = None
         orientation = 1
         stored, reduce = None, 1
         try:
-            with Image.open(path) as meta:
+            with _open(path) as meta:
+                check_pixels(path.name, *meta.size)           # remark 143: from the header, nothing decoded
                 dpi = read_dpi(meta)
                 orientation = _orientation(meta, path)
                 if meta.format == "JPEG" and meta.mode in ("RGB", "L"):   # CMYK keeps the full decode
                     stored = meta.size
                     reduce = jpeg_reduction(stored, max_side)
+                target = working_target(meta.size, max_side)
+                if target and meta.format != "JPEG" and meta.mode in PILLOW_REDUCE_MODES:
+                    # remark 143: a big PNG / TIFF / BMP / WebP — Pillow decodes it once (OpenCV would need
+                    # twice the full size) and it is reduced before anything else is made of it
+                    return _reduced_by_pillow(meta, target, orientation), dpi
+        except Image.DecompressionBombError as exc:          # remark 143: above 2 × MAX_PIXELS
+            raise ImageTooLargeError(path.name, _bomb_pixels(exc)) from exc
+        except ImageTooLargeError:
+            raise
         except Exception:
-            log.debug("metadata read failed for %s", path, exc_info=True)
+            log.debug("metadata read (or the reduced Pillow decode) failed for %s", path, exc_info=True)
         data = np.fromfile(str(path), dtype=np.uint8)
         arr = None
         if reduce > 1 and data.size:
@@ -260,6 +360,15 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
             arr = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
         if arr is None:
             raise ImageLoadError(path.name)
+        if reduce == 1:
+            stored = None
+            check_pixels(path.name, arr.shape[1], arr.shape[0])   # a header Pillow couldn't read
+            target = working_target((arr.shape[1], arr.shape[0]), max_side)
+            if target:                  # remark 143: reduced at once, the full-size array is dropped
+                stored = (arr.shape[1], arr.shape[0])
+                if arr.ndim == 3 and arr.shape[2] == 4:
+                    arr = _onto_white(arr)  # as prepare_photo does, so no dark fringe from hidden pixels
+                arr = cv2.resize(arr, target, interpolation=cv2.INTER_AREA)
         if arr.dtype != np.uint8:  # 16-bit PNG / TIFF
             arr = (arr / 257).astype(np.uint8) if arr.dtype == np.uint16 else cv2.convertScaleAbs(arr)
         if arr.ndim == 2:
@@ -269,7 +378,7 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
         else:
             img = Image.fromarray(cv2.cvtColor(arr[:, :, :3], cv2.COLOR_BGR2RGB), "RGB")
         img = apply_orientation(img, orientation)
-        if reduce > 1:
+        if stored is not None:          # decoded or resized smaller than stored (remarks 132, 143)
             w, h = stored
             img.info[SOURCE_SIZE_KEY] = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
         return img, dpi
