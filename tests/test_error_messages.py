@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from core import export as ex
 from core import processing as P
 from tests.ui_helpers import current_dialog, fresh_app, pump
+from ui import platform_win
 
 PAPER, BLUE = (236, 232, 222), (30, 50, 150)
 
@@ -115,6 +116,38 @@ def test_processing_failure_is_not_a_damaged_file(app, monkeypatch):
     dlg = current_dialog()
     assert dlg.title == "Не удалось обработать фото" and app.page == "import"           # remark 141
     assert _body(dlg) == "Не удалось обработать фото «sheet.png». Попробуйте другое фото или сообщите об ошибке."
+    # remark 151: «Показать журнал» (secondary, as «Открыть папку» of remark 128) before the blue «ОК»
+    assert [(b[0], b[1]) for b in dlg.buttons_spec] == [("Показать журнал", "secondary"), ("ОК", "primary")]
+    assert dlg.buttons_spec[dlg.enter_index][0] == "ОК"                                 # Enter stays «ОК»
+    shown = []
+    monkeypatch.setattr(platform_win, "reveal_file", lambda path: shown.append(Path(path)) or True)
+    dlg._activate(0)
+    pump(app, 5)
+    assert current_dialog() is None
+    assert shown and shown[0].name in ("signature_extractor.log", "Signature Extractor")
+    _close()
+
+
+def test_r151_show_log_selects_the_log_file(app, monkeypatch, tmp_path):
+    import logging
+    from core import logs
+    log_file = tmp_path / "Signature Extractor" / logs.LOG_NAME
+    monkeypatch.setattr("ui.app.log_path", lambda: log_file)
+    shown = []
+    monkeypatch.setattr(platform_win, "reveal_file", lambda path: shown.append(Path(path)) or True)
+    assert app.show_log_file() and shown == [log_file.parent]           # no log yet: its folder
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    log_file.write_text("x", encoding="utf-8")
+    logging.getLogger("ui.test").warning("flushed before Explorer opens")
+    assert app.show_log_file() and shown[-1] == log_file
+
+
+def test_r151_damaged_file_and_retry_windows_have_no_show_log(app):
+    bad = app.tmp / "broken2.jpg"
+    bad.write_bytes(b"\xff\xd8 not a jpeg")
+    app.open_paths([bad])
+    assert pump(app, until=lambda: current_dialog() is not None, timeout=20)
+    assert [b[0] for b in current_dialog().buttons_spec] == ["ОК"]
     _close()
 
 

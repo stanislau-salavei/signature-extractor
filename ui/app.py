@@ -15,7 +15,7 @@ import customtkinter as ctk
 # Job / EditState live in core.batch since stage 4 (one class for a single photo and a batch item)
 from core.batch import LOADED_MAX, Batch, EditState, Job  # noqa: F401  (re-exported for tests)
 from core.i18n import I18n
-from core.logs import tk_callback_error
+from core.logs import log_path, tk_callback_error
 from core.settings import SettingsManager
 from core.state import AppState
 
@@ -551,12 +551,26 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
                       [(t("common.open_folder"), "secondary", lambda: platform_win.reveal_file(copy)),
                        (t("common.ok"), "primary", None)], width=440)
 
-    def show_error_dialog(self, title, body, width=420, retry=None, on_cancel=None):
+    def show_error_dialog(self, title, body, width=420, retry=None, on_cancel=None, show_log=False):
+        """``show_log`` (remark 151): «Показать журнал» (secondary, as «Открыть папку» of remark 128) before «ОК»."""
         if retry:
             buttons = [(self.t("errors.retry"), "primary", retry), (self.t("common.cancel"), "secondary", on_cancel)]
         else:
             buttons = [(self.t("common.ok"), "primary", None)]
+            if show_log:
+                buttons.insert(0, (self.t("common.show_log"), "secondary", self.show_log_file))
         ContentDialog(self, title, body, buttons, width=width, esc_index=1 if (retry and on_cancel) else None)
+
+    def show_log_file(self) -> bool:
+        """Remark 151: Explorer with signature_extractor.log selected (written out first; its folder if there
+        is no log yet)."""
+        for h in logging.getLogger().handlers:
+            try:
+                h.flush()
+            except Exception:
+                log.debug("log flush failed", exc_info=True)
+        path = log_path()
+        return platform_win.reveal_file(path if path.exists() else path.parent)
 
     def go_home(self, keep_error=False):
         self.reset_batch()

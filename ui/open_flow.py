@@ -127,7 +127,8 @@ class OpenFlowMixin:
 
     def _load_failed(self, exc):
         self.go_home()
-        self.show_error_dialog(self.open_error_title(exc), self.open_error_body(exc), width=460)
+        self.show_error_dialog(self.open_error_title(exc), self.open_error_body(exc), width=460,
+                               show_log=isinstance(exc, P.ProcessingError))      # remark 151
 
     def open_error_title(self, exc) -> str:
         """Remark 141: «Не удалось обработать фото» when processing failed, else «Не удалось открыть файл»."""
@@ -201,7 +202,8 @@ class OpenFlowMixin:
         if not self._load_error_shown and Popup.current is None:
             self._load_error_shown = True
             title, body = self.open_error_title(exc), self.open_error_body(exc, job.name)   # remarks 131, 141
-            self.root.after(1, lambda: self.show_error_dialog(title, body, width=460))
+            show_log = isinstance(exc, P.ProcessingError)                                    # remark 151
+            self.root.after(1, lambda: self.show_error_dialog(title, body, width=460, show_log=show_log))
         if on_first:
             self._start_first()
             return

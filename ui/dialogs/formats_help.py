@@ -102,7 +102,8 @@ def _start(t):
             _card("hc_how", k("how"), [_p(k("how_lead"))] +
                   [("ol", (i, bold_quotes(split_key(k(f"how{i}"))))) for i in range(1, 4)]),
             _card("hc_privacy", k("privacy"), [_p(k("privacy_text"))]),
-            _card("gear", k("settings"), [_p(k("settings_text"))])]                  # remark 49, item 10
+            _card("gear", k("settings"), [_p(k("settings_text"))]),                  # remark 49, item 10
+            _card("hc_attention", k("log"), [_p(k("log_text"))])]                    # remark 151
 
 
 def _prep(t):

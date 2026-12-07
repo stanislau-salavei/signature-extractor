@@ -42,6 +42,8 @@ ADDED = {
     "errors.process.title",
     # (143) a photo above 500 megapixels
     "errors.too_many_pixels.body",
+    # (151) «Показать журнал» in the processing-failed window and its help card
+    "common.show_log", "help.start.log", "help.start.log_text",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

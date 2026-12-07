@@ -342,7 +342,16 @@ def test_r49_help_start_has_settings_card():
     from core.i18n import I18n
     t = I18n(CSV, "ru").t
     titles = FH.card_titles(FH._start(t))
-    assert titles[-1] == "Параметры"
+    assert titles[-2:] == ["Параметры", "Журнал ошибок"]          # remark 151: the log card after it
+
+
+def test_r151_help_log_card_names_the_button_and_the_file():
+    r = rows_r8()
+    assert r["help.start.log"][2:4] == ["Журнал ошибок", "Error log"]
+    ru, en = r["help.start.log_text"][2:4]
+    assert "«Показать журнал»" in ru and "signature_extractor.log" in ru and "«Сообщить о проблеме»" in ru
+    assert "Show log" in en and "signature_extractor.log" in en and "Report an issue" in en
+    assert r["common.show_log"][2:4] == ["Показать журнал", "Show log"]
 
 
 def close_all():
