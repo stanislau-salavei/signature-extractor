@@ -29,6 +29,8 @@ expected value there in the same commit.
 4. The owner approves the wording before the tag is pushed.
 
 `tests/test_release_notes.py` checks that every notes file after v1.0.1 has a change list in both languages.
+Remark 152: it also fails as soon as `core/version.py` names a version without its notes file, so a tag (which
+the rulesets don't let you delete or move) is never pushed without notes.
 
 ## 3. Tests
 

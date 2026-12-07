@@ -131,3 +131,17 @@ def test_release_page_url():
     assert U.parse_release(data).page == f"{REPO_URL}/releases/tag/v1.0.2"
     data["html_url"] = "javascript:alert(1)"
     assert U.parse_release(data).page == f"{REPO_URL}/releases/tag/v1.0.2"
+
+
+def test_r152_notes_for_the_current_version_exist():
+    """Remark 152: a tag that can't be deleted or moved (rulesets, remark 145) must never be pushed without its
+    notes — develop turns red as soon as core/version.py names a version without docs/release_notes/v<ver>.md
+    carrying both language blocks with a change list (the draft-release job would fail on the tag)."""
+    from core.version import RELEASE_TAG, VERSION
+    f = ROOT / "docs" / "release_notes" / f"{RELEASE_TAG}.md"
+    assert f.is_file(), f"write {f.relative_to(ROOT)} for version {VERSION} before tagging (docs/RELEASING.md § 2)"
+    text = f.read_text(encoding="utf-8")
+    assert len(RN.MARKER.findall(text)) == 2, "both <!-- lang:ru --> and <!-- lang:en --> markers"
+    assert "**Что изменилось**" in text and "**What's changed**" in text
+    assert RN.changes(text, "ru") and RN.changes(text, "en"), f.name
+    assert "SHA-256 (SignatureExtractor" not in text   # CI appends the checksum line
