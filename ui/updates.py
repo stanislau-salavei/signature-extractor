@@ -6,8 +6,9 @@
   запуске» («Установлена последняя версия (1.0)» / «Не удалось проверить обновления, нет подключения»).
 * «Скачать» → temp folder with progress and «Отмена» → SHA-256 from the .sha256 asset (or the notes) →
   installer started, app closed; a wrong sum → «Файл обновления повреждён, попробуйте ещё раз» and the file is
-  deleted; a broken connection → «Не удалось скачать обновление»; remark 129: a signature (.sig) that does not
-  match the key of the app → «Не удалось проверить подлинность обновления» and the file is deleted.
+  deleted; a broken connection → «Не удалось скачать обновление»; remark 129/140: a signature (.sig) that is
+  missing or does not match the key of the app → «Не удалось проверить подлинность обновления» and the file
+  is deleted.
 
 Network work runs on its own threads (not the processing worker); results come back through a queue polled
 on the Tk thread.  ``fetcher`` / ``opener`` / ``launcher`` / ``quit`` are replaceable for tests."""
@@ -182,7 +183,7 @@ class UpdateController:
         if not ok:
             ContentDialog(app, t("update.damaged"), "", [(t("common.ok"), "primary", None)], width=420)
             return
-        if sig not in U.SIG_INSTALL:          # remark 129: not signed with the key of the app — never started
+        if sig not in U.SIG_INSTALL:          # remarks 129, 140: not signed with the app's key — never started
             ContentDialog(app, t("update.not_genuine.title"), t("update.not_genuine.body"),
                           [(t("common.ok"), "primary", None)], width=440)
             return

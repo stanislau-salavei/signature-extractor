@@ -7,7 +7,8 @@
   download hosts are opened, redirects included (remark 138); ``expected_sha256()`` reads the sum from the .sha256 asset, or from the release notes;
   ``verify()`` compares it with the downloaded file.  A file whose sum does not match is deleted.
 * ``check_signature()`` (remark 129) checks the Ed25519 signature (``….exe.sig``) with the key built into the
-  app; a signature that does not match deletes the file and the update is not installed.
+  app.  The signature is mandatory (remark 140): a missing, unreadable or non-matching ``.sig`` deletes the
+  file and the update is not installed.
 * ``due()`` — the silent check on start-up runs at most once a day.
 
 Network access goes through ``fetch`` / ``open_stream`` so tests can replace it (local http.server)."""
@@ -333,35 +334,32 @@ def verify(path: Path, expected: Optional[str]) -> bool:
 
 # remark 129: results of check_signature
 SIG_OK = "ok"                 # signed with the key of the app
-SIG_NO_KEY = "no_key"         # the app still has the placeholder key: not checked (transition)
-SIG_UNSIGNED = "unsigned"     # the release has no .sig asset: not checked (transition, older releases)
-SIG_BAD = "bad"               # a .sig that does not match, or cannot be read: never install
-SIG_INSTALL = frozenset({SIG_OK, SIG_NO_KEY, SIG_UNSIGNED})
+SIG_BAD = "bad"               # no .sig asset, a .sig that cannot be read or does not match, no key: never install
+SIG_INSTALL = frozenset({SIG_OK})   # remark 140: the signature is mandatory, no transition any more
 
 
 def check_signature(rel: Release, path: Path, fetcher: Callable[[str], bytes] = None,
                     key: Optional[bytes] = None) -> str:
     """Remark 129: the Ed25519 signature of the downloaded installer (after the SHA-256 check).
-    ``SIG_BAD`` deletes the file.  While the app has no real key, or the release has no ``.sig``, the result
-    lets the update install and a warning goes to the log (see core/signing.py, docs/RELEASING.md)."""
+    Remark 140: the signature is mandatory.  A release without a ``.sig`` asset, a ``.sig`` that cannot be
+    downloaded or read, a signature that does not match, or an app without a valid key all give ``SIG_BAD``,
+    and the file is deleted (see docs/RELEASING.md)."""
     key = key if key is not None else signing.embedded_key()
-    if key is None:
-        log.warning("update signature not checked: the app has no public key yet (placeholder)")
-        return SIG_NO_KEY
-    if not rel.sig_url:
-        log.warning("update signature not checked: release %s has no %s asset", rel.version, signing.SIG_SUFFIX)
-        return SIG_UNSIGNED
     fetcher = fetcher or fetch_asset
     try:
+        if key is None:
+            raise signing.SignatureError("the app has no valid public key")
+        if not rel.sig_url:
+            raise signing.SignatureError(f"release {rel.version} has no {signing.SIG_SUFFIX} asset")
         sig = signing.parse_signature(fetcher(rel.sig_url).decode("ascii", "replace"))
         ok = signing.verify(key, Path(path), sig)
     except Exception:
-        log.warning("update signature of %s could not be read", rel.version, exc_info=True)
+        log.warning("update signature of %s missing or could not be read", rel.version, exc_info=True)
         ok = False
     if ok:
         log.info("update signature of %s verified", rel.version)
         return SIG_OK
-    log.warning("update signature of %s does not match: the installer is deleted", rel.version)
+    log.warning("update signature of %s not verified: the installer is deleted", rel.version)
     _rm(path)
     return SIG_BAD
 

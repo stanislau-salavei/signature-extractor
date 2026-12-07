@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from core import release_notes as RN
+from core import signing
 from core import updater as U
 from core.version import VERSION
 
@@ -251,7 +252,11 @@ def settings(app):
 def _rel_json(ver="1.2"):
     return {"tag_name": f"v{ver}", "body": "", "assets": [
         {"name": f"SignatureExtractor-{ver}-setup.exe", "browser_download_url": "https://x/i.exe"},
-        {"name": f"SignatureExtractor-{ver}-setup.exe.sha256", "browser_download_url": "https://x/i.sha256"}]}
+        {"name": f"SignatureExtractor-{ver}-setup.exe.sha256", "browser_download_url": "https://x/i.sha256"},
+        {"name": f"SignatureExtractor-{ver}-setup.exe.sig", "browser_download_url": "https://x/i.sig"}]}
+
+
+_TEST_SEED = b"\4" * 32        # a test signing key (remark 140: every update must carry a valid .sig)
 
 
 class _Resp(io.BytesIO):
@@ -269,8 +274,11 @@ def _controller(app, tmp_path, data=b"MZ" + b"y" * 300_000, sha=None, latest="1.
             raise OSError("offline")
         if url.endswith(".sha256"):
             return f"{sha}  SignatureExtractor-{latest}-setup.exe".encode()
+        if url.endswith(".sig"):
+            return (signing.b64(signing.sign(_TEST_SEED, data)) + "\n").encode()
         return json.dumps(_rel_json(latest)).encode()
     up.fetcher = fetcher
+    up.signing_key = signing.public_key(_TEST_SEED)
     up.opener = opener or (lambda u: _Resp(data))
     up.dest_dir = tmp_path
     calls = {"launch": [], "quit": 0}

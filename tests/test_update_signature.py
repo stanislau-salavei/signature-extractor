@@ -134,15 +134,15 @@ def test_built_in_key_rejects_a_signature_of_another_key(tmp_path):
     assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_BAD and not p.exists()
 
 
-def test_transition_no_key_or_no_sig_still_installs(tmp_path, caplog, monkeypatch):
+def test_r140_no_sig_or_no_key_is_bad(tmp_path, caplog, monkeypatch):
+    p, pub, sig = _signed(tmp_path)
+    with caplog.at_level("WARNING"):
+        assert U.check_signature(_rel(sig_url=None), p, lambda u: sig, pub) == U.SIG_BAD   # no .sig asset
+    assert not p.exists() and "has no .sig asset" in caplog.text
     p, pub, sig = _signed(tmp_path)
     monkeypatch.setattr(S, "UPDATE_PUBLIC_KEY", "PLACEHOLDER-not-a-key")
-    with caplog.at_level("WARNING"):
-        assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_NO_KEY          # a placeholder key
-        assert U.check_signature(_rel(sig_url=None), p, lambda u: sig, pub) == U.SIG_UNSIGNED
-    assert p.exists()
-    assert "placeholder" in caplog.text and "has no .sig asset" in caplog.text
-    assert {U.SIG_OK, U.SIG_NO_KEY, U.SIG_UNSIGNED} == U.SIG_INSTALL and U.SIG_BAD not in U.SIG_INSTALL
+    assert U.check_signature(_rel(), p, lambda u: sig) == U.SIG_BAD and not p.exists()   # no valid key
+    assert U.SIG_INSTALL == {U.SIG_OK}
 
 
 # ------------------------------------------------------------------ the update dialog
@@ -152,7 +152,7 @@ class _Resp(io.BytesIO):
         self.headers = {"Content-Length": str(len(data))}
 
 
-@pytest.mark.parametrize("case", ["bad", "ok", "unsigned"])
+@pytest.mark.parametrize("case", ["bad", "ok", "unsigned", "sig_offline"])
 def test_update_dialog_refuses_a_bad_signature(tmp_path, case):
     from tests.ui_helpers import current_dialog, fresh_app, pump
     with fresh_app(tmp_path) as app:
@@ -162,7 +162,13 @@ def test_update_dialog_refuses_a_bad_signature(tmp_path, case):
         sig = good if case == "ok" else (S.b64(S.sign(b"\6" * 32, data)) + "\n").encode()
         up = app.updates
         sha = hashlib.sha256(data).hexdigest()
-        up.fetcher = lambda u: (f"{sha}  x".encode() if u.endswith(".sha256") else sig)
+        def fetcher(u):
+            if u.endswith(".sha256"):
+                return f"{sha}  x".encode()
+            if case == "sig_offline":
+                raise OSError("reset")
+            return sig
+        up.fetcher = fetcher
         up.opener = lambda u: _Resp(data)
         up.dest_dir = tmp_path / "dl"
         up.signing_key = S.public_key(seed)
@@ -175,7 +181,7 @@ def test_update_dialog_refuses_a_bad_signature(tmp_path, case):
             + ([] if case == "unsigned" else
                [{"name": "SignatureExtractor-9.0-setup.exe.sig", "browser_download_url": "https://github.com/i.sig"}])})
         up.show(rel)._activate(0)
-        if case == "bad":
+        if case != "ok":                                   # remark 140: missing / unreadable .sig = bad
             assert pump(app, until=lambda: current_dialog() is not None and not hasattr(current_dialog(), "downloading"),
                         timeout=15)
             dlg = current_dialog()
@@ -242,14 +248,18 @@ def test_sign_and_verify(tool, tmp_path, monkeypatch, capsys):
     assert S.b64(seed) not in capsys.readouterr().out
 
 
-def test_ci_signs_with_the_secret_and_warns_without_it():
+def test_ci_signs_with_the_secret_and_fails_a_release_without_it():
     wf = (ROOT / ".github" / "workflows" / "build-installer.yml").read_text(encoding="utf-8")
     step = wf.split("- name: Sign the installer (Ed25519, remark 129)")[1].split("- name:")[0]
     assert "UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}" in step
     assert "::warning" in step and "exit 0" in step and "packaging/sign_update.py sign" in step
+    # remark 140: a tag (release) build without the secret fails, and the draft release requires the .sig
+    assert 'StartsWith("refs/tags/v")' in step and "::error" in step and "exit 1" in step
+    assert step.index("exit 1") < step.index("exit 0")
     assert wf.index("Sign the installer") < wf.index("Smoke test of the built program")
     assert "dist/${{ steps.build.outputs.installer }}.sig" in wf
-    assert 'files+=("out/$INSTALLER.sig")' in wf and "--draft" in wf
+    draft = wf.split("- name: Draft release")[1]
+    assert 'test -f "out/$INSTALLER.sig" ||' in draft and '"out/$INSTALLER.sig")' in draft and "--draft" in draft
 
 
 def test_private_key_files_are_ignored():

@@ -5,10 +5,8 @@ CI signs ``SignatureExtractor-<ver>-setup.exe`` with the private key from the Gi
 ``SignatureExtractor-<ver>-setup.exe.sig`` (one line: base64 of the 64-byte signature).  The app checks it
 with :data:`UPDATE_PUBLIC_KEY` before starting the installer (core/updater.py, ``check_signature``).
 
-The real key is built in since 2026-12-07.  A release with a ``.sig`` that does not match it is never
-installed.  Transition (documented in docs/RELEASING.md): a release without a ``.sig`` asset (older releases)
-is still installed after the SHA-256 check, with a warning in the log; :func:`embedded_key` returns None (no
-check) only for a value that is not a key, e.g. a placeholder.
+The real key is built in since 2026-12-07.  The signature is mandatory (remark 140): a release without a
+``.sig`` asset, or with a ``.sig`` that does not match the key, is never installed (docs/RELEASING.md).
 
 Only verification runs in the app; signing and key generation are used by packaging/sign_update.py."""
 from __future__ import annotations
@@ -189,12 +187,13 @@ def unb64(text: str, size: int) -> bytes:
 
 
 def embedded_key(text: str = None) -> Optional[bytes]:
-    """The public key of the app, or None while it is the placeholder (signatures are then not checked)."""
+    """The public key of the app, or None if the value is not a key (e.g. a placeholder); updates are then
+    never installed (remark 140)."""
     text = UPDATE_PUBLIC_KEY if text is None else text
     try:
         return unb64(text, 32)
     except SignatureError as exc:
-        log.debug("no embedded update key (%s); signatures are not checked", exc)
+        log.warning("no valid embedded update key (%s); updates cannot be verified", exc)
         return None
 
 

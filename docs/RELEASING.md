@@ -70,8 +70,9 @@ git push origin vX.Y.Z
 The tag push starts `.github/workflows/build-installer.yml`. It
 
 * checks that the tag equals `"v" + VERSION` from `core/version.py` (otherwise the build fails);
-* builds the installer and its `.sha256`, and signs it into `.sig` when the secret `UPDATE_SIGNING_KEY` is set
-  (see [Update signing key](#update-signing-key));
+* builds the installer and its `.sha256`, and signs it into `.sig` with the secret `UPDATE_SIGNING_KEY`
+  (see [Update signing key](#update-signing-key)). **A tag build without the secret fails**, and the draft job
+  refuses to create a release without the `.sig`;
 * creates a **draft** release `vX.Y.Z` with these files and the body `docs/release_notes/vX.Y.Z.md` plus the
   SHA-256 line. Without the notes file the job fails.
 
@@ -89,11 +90,14 @@ Check `gh release view vX.Y.Z` and, in an older installed version, «Прове�
 ## Update signing key
 
 Remark 129: the app checks an Ed25519 signature (`SignatureExtractor-X.Y.Z-setup.exe.sig`) of a downloaded update
-before it starts the installer. A `.sig` that does not match the key built into the app means the update is
-deleted and not installed.
+before it starts the installer. **The signature is mandatory** (remark 140): a release without a `.sig` asset, a
+`.sig` that cannot be downloaded or read, or one that does not match the key built into the app means the update
+is deleted and not installed («Не удалось проверить подлинность обновления»). So every release must carry the
+`.sig`; never upload an installer to a release by hand without its `.sig`.
 
 **Current key:** made on 2026-12-07. The private key is the repository secret `UPDATE_SIGNING_KEY`; the public
-key is `UPDATE_PUBLIC_KEY` in `core/signing.py`. CI signs every build with it.
+key is `UPDATE_PUBLIC_KEY` in `core/signing.py`. CI signs every build with it (test builds without the secret,
+e.g. from a fork, are unsigned with a warning; they cannot be installed through the update check).
 
 To make a new pair (first set-up, or when the key leaked or was lost), on the owner's own computer (never on a
 shared machine, never in a chat):
@@ -114,6 +118,5 @@ shared machine, never in a chat):
 A new pair means versions with the old public key reject updates signed with the new one (the error
 «Не удалось проверить подлинность обновления»); their users have to download the new version from GitHub once.
 
-Transition: a release without a `.sig` (older releases, or a build without the secret) is still installed after
-the SHA-256 check, and a warning goes to the log. Signatures protect users from the first version that has the
-real public key built in (the version after 1.0.2); versions up to 1.0.2 do not check signatures.
+Versions up to 1.0.2 do not check signatures (they install any release whose SHA-256 matches); the check works
+from the first version released with the key built in (the version after 1.0.2).

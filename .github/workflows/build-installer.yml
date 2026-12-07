@@ -3,6 +3,7 @@
 # * pull request into develop or main / manual run (workflow_dispatch, optional «version» for a test build of
 #   another version, e.g. 1.0.1 for the update test repository) → artifact «SignatureExtractor-<ver>-setup»
 #   with the installer, its .sha256 and (when the secret UPDATE_SIGNING_KEY is set) its .sig.  Nothing is published.
+#   A tag build without the secret fails: the app installs only signed updates (remark 140).
 # * push of a tag v* (only on the user's command) → the same build plus a DRAFT release with both files and
 #   the approved notes from docs/release_notes/<tag>.md; the user presses «Publish» himself.
 name: Build installer
@@ -99,19 +100,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Sign the installer (Ed25519, remark 129)
-        # the private key is the repository secret UPDATE_SIGNING_KEY (docs/RELEASING.md); without it the build
-        # goes on unsigned with a warning (the app still installs such a release after the SHA-256 check)
+        # the private key is the repository secret UPDATE_SIGNING_KEY (docs/RELEASING.md).  Without it a test
+        # build goes on unsigned with a warning; a tag (release) build fails, because the app refuses an update
+        # without a valid .sig (remark 140)
         shell: pwsh
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           $exe = "dist\${{ steps.build.outputs.installer }}"
           if (-not $env:UPDATE_SIGNING_KEY) {
+            if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+              Write-Output "::error title=Release not signed::The secret UPDATE_SIGNING_KEY is not set; a release must carry a .sig (remark 140)."
+              exit 1
+            }
             Write-Output "::warning title=Installer not signed::The secret UPDATE_SIGNING_KEY is not set, so there is no .sig for this build."
             exit 0
           }
           python packaging/sign_update.py sign $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$exe.sig")) { throw "no $exe.sig after signing" }
 
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -209,7 +216,7 @@ jobs:
           notes="docs/release_notes/${TAG}.md"
           test -f "$notes" || { echo "no $notes"; exit 1; }
           { cat "$notes"; printf '\n\nSHA-256 (%s): `%s`\n' "$INSTALLER" "$SHA"; } > out/notes.md
-          files=("out/$INSTALLER" "out/$INSTALLER.sha256")
-          if [ -f "out/$INSTALLER.sig" ]; then files+=("out/$INSTALLER.sig")      # remark 129
-          else echo "::warning title=Release not signed::no $INSTALLER.sig (secret UPDATE_SIGNING_KEY not set)"; fi
+          # remarks 129, 140: a release always carries the .sig; the app refuses an update without it
+          test -f "out/$INSTALLER.sig" || { echo "::error title=Release not signed::no $INSTALLER.sig"; exit 1; }
+          files=("out/$INSTALLER" "out/$INSTALLER.sha256" "out/$INSTALLER.sig")
           gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file out/notes.md "${files[@]}"
