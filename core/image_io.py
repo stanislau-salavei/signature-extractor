@@ -313,11 +313,13 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED_EXT:
         raise ImageLoadError(path.name)
+    size = None                      # remark 153: the size from the header, for the «too large» message
     try:
         if suffix in HEIF_EXT:
             if not heif_available():
                 raise ImageLoadError(path.name)
             pil = _open(path)
+            size = pil.size
             check_pixels(path.name, *pil.size)
             dpi = read_dpi(pil)
             target = working_target(pil.size, max_side)
@@ -331,6 +333,7 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
         stored, reduce = None, 1
         try:
             with _open(path) as meta:
+                size = meta.size
                 check_pixels(path.name, *meta.size)           # remark 143: from the header, nothing decoded
                 dpi = read_dpi(meta)
                 orientation = _orientation(meta, path)
@@ -344,8 +347,8 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
                     return _reduced_by_pillow(meta, target, orientation), dpi
         except Image.DecompressionBombError as exc:          # remark 143: above 2 × MAX_PIXELS
             raise ImageTooLargeError(path.name, _bomb_pixels(exc)) from exc
-        except ImageTooLargeError:
-            raise
+        except (ImageTooLargeError, MemoryError):
+            raise                       # remark 153: no second, heavier decode through OpenCV after MemoryError
         except Exception:
             log.debug("metadata read (or the reduced Pillow decode) failed for %s", path, exc_info=True)
         data = np.fromfile(str(path), dtype=np.uint8)
@@ -384,6 +387,13 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
         return img, dpi
     except ImageLoadError:
         raise
+    except MemoryError as exc:
+        # remark 153: a 16-bit / CMYK / palette scan under 500 MP can still need more memory than the PC has
+        log.warning("not enough memory to load %s (%s)", path, "×".join(map(str, size)) if size else "size unknown",
+                    exc_info=True)
+        if size:
+            raise ImageTooLargeError(path.name, max(1, round(size[0] * size[1] / 1e6))) from exc
+        raise ImageLoadError(path.name) from exc
     except Exception as exc:
         log.warning("cannot load %s", path, exc_info=True)
         raise ImageLoadError(path.name) from exc

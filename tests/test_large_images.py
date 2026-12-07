@@ -94,3 +94,50 @@ def test_exif_turn_of_a_reduced_png(tmp_path, orientation):
     assert img.size == ((960, 3200) if orientation in (6, 8) else (3200, 960))
     a, b = P.prepare_photo(full, 300, "t.png"), P.prepare_photo(img, 300, "t.png")
     assert a.size == b.size and np.abs(a.rgb.astype(np.int16) - b.rgb.astype(np.int16)).mean() < 1.0
+
+
+# ------------------------------------------------------------------ remark 153: not enough memory
+def test_r153_memory_error_of_opencv_is_too_large_not_damaged(tmp_path, monkeypatch):
+    import cv2
+    a = np.full((300, 400, 3), 50000, np.uint16)                # 16-bit: goes through OpenCV
+    p = tmp_path / "deep.png"
+    cv2.imwrite(str(p), a)
+
+    def no_memory(*args, **kw):
+        raise MemoryError()
+    monkeypatch.setattr(IO.cv2, "imdecode", no_memory)
+    with pytest.raises(P.ImageTooLargeError) as e:
+        P.load_image(p, P.WORK_MAX_SIDE)
+    assert e.value.args == ("deep.png", 1)                      # 0.12 MP is shown as 1 MP, never 0
+
+
+def test_r153_memory_error_of_pillow_is_not_retried_with_opencv(tmp_path, monkeypatch):
+    p = tmp_path / "big.png"
+    _page(7000, 2100).save(p)                                   # RGB: reduced by Pillow
+    calls = []
+
+    def no_memory(self, *args, **kw):
+        raise MemoryError()
+    monkeypatch.setattr(Image.Image, "resize", no_memory)
+    monkeypatch.setattr(IO.cv2, "imdecode", lambda *a, **k: calls.append(1))
+    with pytest.raises(P.ImageTooLargeError) as e:
+        P.load_image(p, P.WORK_MAX_SIDE)
+    assert e.value.megapixels == 15 and calls == []              # 7000 × 2100 = 14.7 MP
+
+
+def test_r153_ui_shows_the_too_large_text(tmp_path, monkeypatch):
+    from tests.ui_helpers import current_dialog, fresh_app, pump
+    import cv2
+    p = tmp_path / "deep.png"
+    cv2.imwrite(str(p), np.full((300, 400, 3), 50000, np.uint16))
+    with fresh_app(tmp_path) as app:
+        def no_memory(*args, **kw):
+            raise MemoryError()
+        monkeypatch.setattr(IO.cv2, "imdecode", no_memory)
+        app.open_paths([p])
+        assert pump(app, until=lambda: current_dialog() is not None, timeout=20)
+        dlg = current_dialog()
+        body = "".join(t for line in dlg.lines for t, _ in line)
+        assert dlg.title == "Не удалось открыть файл"
+        assert body == "Фото слишком большое (1 Мп). Уменьшите его или отсканируйте с меньшим разрешением."
+        dlg.close()
