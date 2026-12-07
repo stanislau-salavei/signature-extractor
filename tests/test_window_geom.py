@@ -88,6 +88,14 @@ def _make_app(tmp, window):
     return a
 
 
+def _need_screen(a, w, h):
+    """Remark 146: the Windows CI runner has a 1024 × 768 screen; these sizes don't fit there."""
+    sw, sh = a.root.winfo_screenwidth(), a.root.winfo_screenheight()
+    if sw < w or sh < h:
+        a.root.destroy()
+        pytest.skip(f"screen {sw}×{sh} is smaller than {w}×{h}")
+
+
 def pump(a, ms):
     end = time.time() + ms / 1000
     while time.time() < end:
@@ -112,6 +120,7 @@ def env_restore():
 
 def test_ui_r92_size_restored_centred_and_saved_on_close(tmp_path, env_restore):
     a = _make_app(tmp_path, {"w": 1100, "h": 700, "maximized": False})
+    _need_screen(a, 1300, 860)
     try:
         r = a.root
         sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
@@ -134,6 +143,7 @@ def test_ui_r92_size_restored_centred_and_saved_on_close(tmp_path, env_restore):
 
 def test_ui_r92_too_big_for_screen_is_fitted(tmp_path, env_restore):
     a = _make_app(tmp_path, {"w": 9000, "h": 6000, "maximized": False})
+    _need_screen(a, 1100, 800)
     try:
         r = a.root
         assert r.winfo_width() <= r.winfo_screenwidth() and r.winfo_height() <= r.winfo_screenheight()
@@ -144,6 +154,7 @@ def test_ui_r92_too_big_for_screen_is_fitted(tmp_path, env_restore):
 
 def test_ui_r92_maximized_state_kept_with_normal_size(tmp_path, env_restore):
     a = _make_app(tmp_path, {"w": 1150, "h": 690, "maximized": False})
+    _need_screen(a, 1300, 860)
     try:
         a.set_maximized(True)
         pump(a, 200)

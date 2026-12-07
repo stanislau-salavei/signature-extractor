@@ -116,7 +116,11 @@ def read_installer_language(argv: List[str]) -> Optional[str]:
 
 
 def resolve_system_language() -> str:
-    """Windows UI language -> ru / en (anything else -> en)."""
+    """Windows UI language -> ru / en (anything else -> en).  Test hook (remark 146): ``SE_SYSTEM_LANGUAGE``
+    = ru / en stands for the system language (the Windows CI runner is English)."""
+    forced = os.environ.get("SE_SYSTEM_LANGUAGE", "").strip().lower()
+    if forced in ("ru", "en"):
+        return forced
     try:
         if sys.platform.startswith("win"):
             import ctypes

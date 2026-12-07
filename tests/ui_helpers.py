@@ -19,9 +19,10 @@ def fresh_app(tmp, settings=None, raw=None, lang="ru", theme="light", size="1280
     in ``tmp``/Signature Extractor/settings.json; environment restored afterwards."""
     if not has_display():
         pytest.skip("no X display")
-    old = {k: os.environ.get(k) for k in ("APPDATA", "USERPROFILE", "LANG", "LOCALAPPDATA")}
+    old = {k: os.environ.get(k) for k in ("APPDATA", "USERPROFILE", "LANG", "LOCALAPPDATA", "SE_SYSTEM_LANGUAGE")}
     os.environ["APPDATA"] = os.environ["USERPROFILE"] = os.environ["LOCALAPPDATA"] = str(tmp)
     os.environ["LANG"] = "ru_RU.UTF-8"
+    os.environ["SE_SYSTEM_LANGUAGE"] = "ru"      # remark 146: a Russian «system» on the English Windows runner
     d = tmp / "Signature Extractor"
     d.mkdir(parents=True, exist_ok=True)
     if raw is not None:
