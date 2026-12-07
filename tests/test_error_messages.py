@@ -132,10 +132,10 @@ def test_open_error_body_texts(app):
     assert app.open_error_body(P.ProcessingError("a.png")).startswith("Не удалось обработать фото «a.png»")
     assert app.open_error_body(P.ImageLoadError("b.png")).startswith("Файл «b.png» повреждён")
     assert app.open_error_body(RuntimeError("x"), "c.png").startswith("Файл «c.png» повреждён")
-    app.set_language_pref("en")
     assert app.open_error_title(P.ProcessingError("a.png")) == "Не удалось обработать фото"   # remark 141
     assert app.open_error_title(P.ImageLoadError("b.png")) == "Не удалось открыть файл"
     assert app.open_error_title(RuntimeError("x")) == "Не удалось открыть файл"
+    app.set_language_pref("en")
     try:
         assert app.open_error_title(P.ProcessingError("a.png")) == "Couldn't process the photo"
         assert app.open_error_body(P.ProcessingError("a.png")) == \
