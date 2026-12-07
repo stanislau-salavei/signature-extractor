@@ -363,6 +363,7 @@ class SettingsManager:
             if not isinstance(disk, dict):
                 raise ValueError("settings root is not an object")
         except FileNotFoundError:
+            log.debug("settings: no file yet, this window's settings are written")   # remark 81
             return self.data
         except (OSError, ValueError):
             log.warning("settings: the file couldn't be read before saving; this window's settings are written",
