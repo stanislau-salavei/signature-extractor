@@ -26,6 +26,11 @@ CHANGED = {
     "help.batch.all_text": "78, 123", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
     "dialog.apply_all.body": "85", "issue.body": "88", "help.start.how2": "123", "help.process.frame3": "123",
     "help.formats.size_15x5": "154",          # the default «Поле рамки» is 0,1 mm
+    # (164) help after remarks 154–164: ▲/▼ and ↑/↓ steps, the default margin and thicknesses, no format chosen,
+    # screen-3 choices kept until the app is closed
+    "help.formats.png_margin": "164", "help.formats.dxf_text": "164", "help.formats.svg_thickness": "164",
+    "help.formats.size_custom": "164", "help.formats.size_templates": "164", "help.formats.color": "164",
+    "help.formats.toggles": "164", "help.formats.lead": "164",
 }
 # rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
 # (127–131): see below

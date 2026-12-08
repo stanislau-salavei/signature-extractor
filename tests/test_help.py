@@ -151,8 +151,8 @@ def rows_r3():
 
 def test_approved_help_texts():
     r = rows_r3()
-    assert r["help.formats.png_margin"][2].startswith("Поле рамки: отступ от подписи до края файла. Задаётся в карточке "
-                                                      "«Размер подписи» и действует на все форматы.")   # + remark 49
+    assert r["help.formats.png_margin"][2].startswith("Поле рамки: отступ от подписи до края файла (по умолчанию 0,1 мм). "
+                                                      "Задаётся в карточке «Размер подписи» и действует на все форматы.")   # + 49, 164
     assert r["help.formats.dxf"][2] == "DXF — для AutoCAD и КОМПАС-3D"
     assert r["help.formats.svg_thickness"][2].startswith(
         "Толщина: «Как в оригинале» сохраняет штрихи такими, как на снимке, а «Заданная толщина» рисует линию "
@@ -160,7 +160,8 @@ def test_approved_help_texts():
     # remark 49 (item 6) replaced the toggles text
     assert r["help.formats.toggles"][2] == ("Каждый формат включается переключателем в своей карточке. В карточке PNG "
                                             "выбирается разрешение, в карточке SVG — режим толщины, в карточке DXF — "
-                                            "толщина линии.")
+                                            "толщина линии. Если выключить все форматы, сохранять нечего: в "
+                                            "предпросмотре появится подсказка, а кнопка «Сохранить» станет неактивной.")   # + 164
     assert "PNG card" not in r["export.png.margin"][4].split("moved there from the PNG card")[0]
     for k in ("export.svg.mode", "export.svg.mode.original", "export.svg.mode.stroke", "export.svg.line",
               "export.svg.line.desc"):
@@ -332,7 +333,7 @@ def test_r49_help_texts():
         assert r[f"help.formats.{k}"][2].endswith("Значение по умолчанию задаётся в параметрах."), k
         assert r[f"help.formats.{k}"][3].endswith("The default is set in Settings."), k
     assert "(по умолчанию подпись_{имя})" in r["help.batch.save_text"][2]
-    assert r["help.formats.color"][2].endswith("в Параметрах › Экспорт › «Цвет подписи по умолчанию».")
+    assert "в Параметрах › Экспорт › «Цвет подписи по умолчанию»." in r["help.formats.color"][2]   # 164: + R, G, B arrows
     # 48: the help text is unchanged
     assert r["help.batch.attention_text"][2].startswith("Если программа не уверена в результате")
 
@@ -378,7 +379,8 @@ def test_r60_61_69_70_71_help_texts():
     r = rows_r8()
     c = r["help.formats.color"][2]
     assert "Кнопка «+» добавляет свой цвет. Чтобы удалить свой цвет, выберите его и нажмите «Удалить цвет» под образцами или щёлкните по образцу правой кнопкой." in c
-    assert c.endswith("«Цвет подписи по умолчанию».")
+    assert c.endswith("«Цвет подписи по умолчанию». В окне своего цвета значения R, G и B можно менять стрелками ▲ и ▼ "
+                      "или клавишами ↑ и ↓.")   # remark 164
     assert "The + button adds a custom color. To delete a custom color, select it and click Delete color below the swatches, or right-click its swatch." in r["help.formats.color"][3]
     a = r["help.batch.attention_text"]
     assert "жёлтая панель (при одном фото — под изображением), а в ней — причина для выбранного фото" in a[2]   # 77, 89
@@ -442,3 +444,23 @@ def test_every_help_key_is_shown(app, monkeypatch):
         close_all_s5()
     keys = {k for k in rows_s5() if k.startswith("help.")}
     assert keys - used == set()
+
+
+def test_r164_help_after_154_164():
+    """Remark 164: the help describes the ▲/▼ and ↑/↓ steps, the defaults, the no-format hint and that the
+    screen-3 choices (the margin too) last until the app is closed."""
+    r = rows_r8()
+    ru = {k: r[f"help.formats.{k}"][2] for k in ("png_margin", "dxf_text", "svg_thickness", "size_custom",
+                                                   "size_templates", "color", "toggles", "lead")}
+    en = {k: r[f"help.formats.{k}"][3] for k in ru}
+    assert "(по умолчанию 0,1 мм)" in ru["png_margin"] and "с шагом 0,1 мм стрелками ▲ и ▼" in ru["png_margin"]
+    assert "(0.1 mm by default)" in en["png_margin"] and "in 0.1 mm steps" in en["png_margin"]
+    for k in ("dxf_text", "svg_thickness"):
+        assert "с шагом 0,01 мм стрелками ▲ и ▼ или клавишами ↑ и ↓" in ru[k]
+        assert "in 0.01 mm steps with the ▲ and ▼ arrows or the ↑ and ↓ keys" in en[k]
+    assert "меняют значение на 1 мм" in ru["size_custom"] and "change the value by 1 mm" in en["size_custom"]
+    assert "В окне размера" in ru["size_templates"] and "In the size window" in en["size_templates"]
+    assert "R, G и B" in ru["color"] and "R, G, and B" in en["color"]
+    assert "в предпросмотре появится подсказка" in ru["toggles"] and "Save is unavailable" in en["toggles"]
+    assert "поле рамки" in ru["lead"] and "до закрытия программы" in ru["lead"]
+    assert "frame margin" in en["lead"] and "until you close the app" in en["lead"]
