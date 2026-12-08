@@ -216,7 +216,24 @@ def test_text_field_is_a_stop_without_a_ring(app):
     assert FocusRingHook.widget is None and not app.kbd_focus._strips
     assert app.kbd_focus.activate(SimpleNamespace(widget=w.entry)) is None   # Space / Enter stay with the field
     _key(app, "<Tab>", w.entry)
-    assert type(app.kbd_focus.current[0]).__name__ == "Button"      # «✓»; «×» is skipped
+    # remark 161: the inactive «✓» (nothing typed) is no Tab stop; «×» is skipped anyway
+    assert app.kbd_focus.current[0] is not w.apply_btn
+    app.kbd_focus.focus((w, None))
+    pump(app, 40)
+    old = w.get()
+    new = "2" if old != "2" else "3"
+    w.entry.delete(0, "end")
+    w.entry.insert(0, new)
+    pump(app, 40)
+    assert w.dirty() and not w.apply_btn.disabled
+    _key(app, "<Tab>", w.entry)
+    assert app.kbd_focus.current[0] is w.apply_btn                   # a typed value: «✓» is the next stop
+    w.apply_btn.focus_activate(None)                                 # Enter / Space on «✓»
+    pump(app, 40)
+    assert w.apply_btn.disabled and app.kbd_focus.current[0] is w    # applied: the focus goes back to the field
+    w.entry.delete(0, "end")
+    w.entry.insert(0, old)
+    w.apply()                                                        # the setting as before
 
 
 def test_tab_in_a_dialog_does_not_move_the_page_focus(app):

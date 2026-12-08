@@ -319,12 +319,16 @@ def test_apply_press_keeps_focus(settings_app):
     tb.on_apply = lambda t: got.append(t) or True
     try:
         _focus(settings_app, tb)
+        tb.entry.delete(0, "end")
+        tb.entry.insert(0, "0,25")                     # remark 161: «✓» is active only with a new value
+        pump_r5(settings_app, 30)
+        assert not tb.apply_btn.disabled
         tb.apply_btn.event_generate("<ButtonPress-1>", x=10, y=10)
         pump_r5(settings_app, 30)
         assert tb.focus_get() is tb.entry
         tb.apply_btn.event_generate("<ButtonRelease-1>", x=10, y=10)
         pump_r5(settings_app, 30)
-        assert got == ["0,18"] and tb.focus_get() is tb.entry
+        assert got == ["0,25"] and tb.focus_get() is tb.entry and tb.apply_btn.disabled
     finally:
         tb.destroy()
 

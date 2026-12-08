@@ -10,7 +10,7 @@ from typing import Callable, List, Optional, Sequence
 
 from ui import gfx
 from ui.theme import F, S, Scale, Theme, _hex, elide, rgb, text_width
-from ui.widgets.base import Box, Control
+from ui.widgets.base import Box, Control, FocusRingHook
 from ui.widgets.overlay import ListPopup, Popup, widget_rect
 
 log = logging.getLogger(__name__)
@@ -448,7 +448,11 @@ class TextBox(Box):
     (20×13 each, 3 px from the right edge, chevrons 12 px): a click steps the value by ``spin.step``,
     holding repeats it (after 400 ms, then every 80 ms), ↑/↓ in the field do the same, and the new
     value is applied at once like typing it + Enter.  An arrow is inactive (grey, no hover) when the
-    next value is not allowed (``spin.ok``).  The field is 20 px wider; while typing «×» sits left of them."""
+    next value is not allowed (``spin.ok``).  The field is 20 px wider; while typing «×» sits left of them.
+
+    Remark 161: «✓» stays in its place but is inactive (the disabled secondary button: grey, no hover, no
+    click, not a Tab stop) while the text equals the applied value; it becomes active as soon as the typed
+    text differs and inactive again after «✓» / Enter, Esc and an arrow step (``dirty()``)."""
 
     CLEAR_AREA = 30     # «×» 24 + 4 right padding + 2 gap before the text (remark 33: 32 → 30)
     SPIN_W, SPIN_H, SPIN_R, SPIN_GAP, SPIN_ICON = 20, 13, 3, 1, 12    # remark 155 (approved mockup)
@@ -504,6 +508,7 @@ class TextBox(Box):
                 b.bind("<ButtonPress-1>", self._keep_focus, add="+")
         self.clear_btn.focusable = False                      # remark 134: Tab skips «×», as in Windows
         self._win = None
+        self._sync_apply()
 
     focusable = True
     focus_ring = False
@@ -672,6 +677,8 @@ class TextBox(Box):
             log.debug("TextBox._check_focus: (tk.TclError, KeyError) caught", exc_info=True)   # remark 81
 
     def _validate(self, proposed: str) -> bool:
+        if getattr(self, "apply_btn", None) is not None:
+            self.after_idle(self._sync_apply)     # remark 161: any edit (typing, paste, cut)
         if self.allow is None:
             return True
         try:
@@ -703,6 +710,25 @@ class TextBox(Box):
         if self.on_change:
             self.on_change("")
 
+    def dirty(self) -> bool:
+        """Remark 161: the field shows text that is not applied yet."""
+        return self.entry.get() != self.value
+
+    def _sync_apply(self) -> None:
+        """Remark 161: «✓» is active only while there is something to apply."""
+        b = getattr(self, "apply_btn", None)
+        if b is None or not b.winfo_exists():
+            return
+        off = not self.dirty() or bool(getattr(self, "disabled", False))
+        if off and not b.disabled and FocusRingHook.owns(b):
+            # the keyboard focus was on «✓» (Tab, then Enter / Space): back into the field, not lost
+            # (an inactive «✓» is no Tab stop — remark 134)
+            try:
+                FocusRingHook.manager.focus((self, None))
+            except Exception:
+                log.debug("TextBox._sync_apply: focus back to the field failed", exc_info=True)
+        b.set_disabled(off)
+
     def apply(self):
         text = self.entry.get()
         ok = True
@@ -716,6 +742,7 @@ class TextBox(Box):
             self.value = self.entry.get()
         else:
             self.set(self.value)  # invalid / empty: keep the previous value
+        self._sync_apply()
         return "break"
 
     def _revert(self):
@@ -763,6 +790,7 @@ class TextBox(Box):
             self.icon(name, x0 + (self.SPIN_W - ci) / 2, y0 + (hh - ci) / 2, ci, col)
 
     def _update_clear(self):
+        self._sync_apply()
         show = self.clearable and ((self.focused and bool(self.entry.get())) or self.clear_btn.pressed)
         if show:
             self.clear_btn.set_bg("input_focus")
