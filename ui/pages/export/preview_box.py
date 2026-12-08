@@ -98,6 +98,9 @@ class _PreviewBox(Box):
         p = self.page
         w, h = self.lw, self.lh
         W, H = S(w), S(h)
+        if not p.selected_formats():
+            self._draw_no_format(w, h, W, H)
+            return
         key = (W, H, Theme.mode)
         if not self._checker or self._checker[0] != key:
             c1, c2 = CHECKER[Theme.mode]
@@ -173,6 +176,19 @@ class _PreviewBox(Box):
                 self.create_text(S(x), S(y), text=s, font=F(px, wt), fill=c, anchor="center", justify="center")
             else:
                 self.create_text(S(x), S(y), text=s, font=F(px, wt), fill=c, anchor=anchor, justify="left")
+
+    NO_FORMAT_PX = 13           # remark 162: as the other centred / secondary muted lines (import, processing hints)
+    NO_FORMAT_PAD = 24          # wrap width = box width − 2 × 24
+
+    def _draw_no_format(self, w, h, W, H) -> None:
+        """Remark 162 (approved mockup r162): PNG, SVG and DXF all off — no grid, frame, caption, dimensions
+        or size badge; the box keeps its shape (radius 8, ``card_stroke``) with a centred muted hint."""
+        out = Image.new("RGBA", (W, H), gfx.rgba(Theme.c("card")))
+        out.alpha_composite(gfx.rrect(w, h, 8, None, Theme.c("card_stroke")))
+        self.put(0, 0, out)
+        self.create_text(S(w / 2), S(h / 2), text=self.page.app.t("export.preview.no_format"),
+                         font=F(self.NO_FORMAT_PX), fill=Theme.c("muted"), anchor="center", justify="center",
+                         width=max(1, S(w - 2 * self.NO_FORMAT_PAD)))
 
     def _draw_vector(self, img, geom, tab, fx, fy, k, rgb) -> bool:
         """DXF / SVG «линия»: the centreline at the line width; SVG «заливка»: the filled outline.

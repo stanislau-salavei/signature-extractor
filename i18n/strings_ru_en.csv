@@ -123,6 +123,7 @@ export.help.text,"11–13, 16–18, 33, 35, 48, 54, 58–61, 63","PNG — в д�
 export.help.link,"11–13, 16–18, 33, 35, 48, 54, 58–61, 63",Справка по форматам экспорта,Help on export formats,
 export.preview,"11–13, 33, 35, 48, 54, 58–61",Предпросмотр экспорта,Export preview,Preview card title.
 export.preview_file,"16, 17, 18",Предпросмотр экспорта · {file},Export preview · {file},Batch: file name without extension.
+export.preview.no_format,"35, 48","Выберите хотя бы один формат: PNG, SVG или DXF","Select at least one format: PNG, SVG or DXF","Remark 162: preview box when PNG, SVG and DXF are all off."
 export.cell_caption,"11, 13, 16–18, 54, 59–61",Графа «Подп.» 15 × 5 мм,Signature box (title block) 15 × 5 mm,Caption over the preview frame. «Подп.» is the “Signature” cell of the GOST 2.104 drawing title block (stamp); explained for non-Russian users instead of transliterating.
 export.dim_width,"11–13, 16–18, 33, 35, 48, 54, 58–61",{px} px · {mm} мм при {dpi} DPI,{px} px · {mm} mm at {dpi} DPI,"Dimension under the preview. Units px, мм → mm, DPI."
 export.dim_height,"11–13, 16–18, 33, 35, 48, 54, 58–61",{px} px · {mm} мм,{px} px · {mm} mm,"Height label right of the preview: one line rotated 90° (reads bottom to top). Units px, мм → mm."
