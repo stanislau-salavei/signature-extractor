@@ -205,7 +205,7 @@ class ExportPage(SaveFlowMixin, Box):
         valid_c = {k for k, *_ in self.color_items()}
         self.color_key = ckey if ckey in valid_c else ex.DEFAULT_COLOR_KEY
         try:
-            self.margin_mm = float(s.get("crop_margin_mm", ex.DEFAULT_MARGIN_MM))
+            self.margin_mm = float(ex.resolve_margin(last, s.get("crop_margin_mm")))      # remark 164
         except (TypeError, ValueError):
             log.debug("ExportPage.on_show: (TypeError, ValueError) caught", exc_info=True)   # remark 81
             self.margin_mm = ex.DEFAULT_MARGIN_MM
@@ -461,7 +461,11 @@ class ExportPage(SaveFlowMixin, Box):
         if v is None or not self.margin_allowed(v):
             return False
         self.margin_mm = round(v, 1)
-        self.settings.set("crop_margin_mm", self.margin_mm)
+        # remark 164: remembered for this run only (like the other screen-3 values); the Settings default
+        # «Поле рамки» is not changed here
+        last = dict(self.settings.get("last_export") or {})
+        last["margin_mm"] = self.margin_mm
+        self.settings.set("last_export", last)
         self.changed()
         return True
 

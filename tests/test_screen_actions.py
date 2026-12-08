@@ -268,7 +268,7 @@ def test_formats_tabs_dpi_margin_and_lines(screen3):
     pg.toggle_format("PNG", True)
     pg.select_dpi(ex.DPI_CHOICES.index(600))
     assert pg.png_dpi == 600
-    assert pg.apply_margin("1,5") and pg.margin_mm == 1.5 and app.settings.get("crop_margin_mm") == 1.5
+    assert pg.apply_margin("1,5") and pg.margin_mm == 1.5 and app.settings.get("last_export")["margin_mm"] == 1.5
     assert not pg.apply_margin("25") and pg.margin_mm == 1.5
     assert pg.apply_svg_line("0,3") and pg.svg_line_mm == 0.3
     assert app.settings.get("last_export")["svg_line_mm"] == 0.3

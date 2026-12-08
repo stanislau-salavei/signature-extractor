@@ -414,7 +414,7 @@ class SettingsPage(Box):
         v = ex.parse_number(text)
         if v is None or not (0 <= v <= ex.MAX_MARGIN_MM):
             return False
-        self.app.settings.set("crop_margin_mm", round(v, 1))
+        self.app.settings.set_export_default("crop_margin_mm", round(v, 1))   # remark 164: screen 3 follows
         self.margin_box.set(self._margin_text())
         return True
 

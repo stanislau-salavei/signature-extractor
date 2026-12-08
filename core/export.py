@@ -633,6 +633,15 @@ def trace_centerline(source: ExportSource, geom: Geometry, cache: Optional[dict]
     return map_centerline(px, tw, th, geom)
 
 
+def resolve_margin(last_export, default) -> float:
+    """Remark 164: «Поле рамки» on screen 3 — the value changed there in this run (last_export), else the
+    Settings default (crop_margin_mm), else 0,1 mm.  Out-of-range values give the default."""
+    for v in ((last_export or {}).get("margin_mm") if isinstance(last_export, dict) else None, default):
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100:
+            return float(v)
+    return DEFAULT_MARGIN_MM
+
+
 def resolve_dxf_line(last_export, default) -> float:
     """Remark 50: DXF «Толщина линии» the card opens with — a quick change on screen 3 remembered in
     last_export, else the default from Settings › «Толщина DXF» (dxf_line_mm), else 0,18 mm."""

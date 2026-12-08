@@ -104,6 +104,7 @@ LAST_EXPORT_LINKS: Dict[str, tuple] = {
     "svg_mode": ("svg_mode",),      # remark 29: Settings › Default formats › SVG thickness
     "svg_line_mm": ("svg_line_mm",),  # remark 32: Settings › «Толщина SVG» › «Толщина линии»
     "dxf_line_mm": ("dxf_line_mm",),  # remark 50: Settings › «Толщина DXF»
+    "crop_margin_mm": ("margin_mm",),  # remark 164: Settings › «Поле рамки»
 }
 
 

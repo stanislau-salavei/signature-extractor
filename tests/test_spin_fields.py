@@ -82,7 +82,9 @@ def test_r155_export_margin_click_up_down_applies_at_once(screen3):
     g0 = pg.geometry_safe()
     box._click_field(_arrow_event(box, "up"))
     box._spin_stop()
-    assert pg.margin_mm == 0.2 and app.settings.get("crop_margin_mm") == 0.2 and box.get() == "0,2"
+    assert pg.margin_mm == 0.2 and box.get() == "0,2"
+    assert app.settings.get("last_export")["margin_mm"] == 0.2      # remark 164: this run only
+    assert app.settings.get("crop_margin_mm") == ex.DEFAULT_MARGIN_MM   # the Settings default is not changed
     g1 = pg.geometry_safe()
     assert g1.content_w_mm < g0.content_w_mm                    # the preview geometry follows
     assert box.step(-1) and box.step(-1) and pg.margin_mm == 0.0 and box.get() == "0"
