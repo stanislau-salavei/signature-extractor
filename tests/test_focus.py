@@ -208,8 +208,10 @@ def test_text_field_is_a_stop_without_a_ring(app):
     pump(app, 200)
     app.settings_page.focus_force()
     pump(app, 40)
-    for _ in range(3):
+    for _ in range(12):          # remark 167: the expandable cards before it are stops too
         _key(app, "<Tab>")
+        if type(app.kbd_focus.current[0]).__name__ == "TextBox":
+            break
     w, _ = app.kbd_focus.current
     assert type(w).__name__ == "TextBox"
     assert app.root.focus_get() is w.entry and w.entry.selection_present()

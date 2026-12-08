@@ -13,7 +13,12 @@ Agreed with the mockups (/workspace/mockups/r134_focus, not in the repository):
 
 A widget takes part through the ``focus_*`` methods of :class:`ui.widgets.base.Box`.  The ring is an
 image item on the focused widget (inside its bounds) plus thin strips in its parent for the part that
-lies outside the widget (Tk widgets cannot draw outside themselves)."""
+lies outside the widget (Tk widgets cannot draw outside themselves).
+
+Remark 166: a card (``focus_inside``) gets its ring inside its own bounds — the outer edge on the card
+edge, radius = the card radius — so the ring is never cut by the column it scrolls in or hidden by the
+neighbouring cards.  Any other ring that would leave the visible area of its parents (the window, a
+scrolled column) is pulled in on that side, so the whole ring stays visible; the layout never moves."""
 from __future__ import annotations
 
 import logging
@@ -58,6 +63,59 @@ def ring_image(w: float, h: float, r: float) -> Image.Image:
     rr(WIDTH, Theme.c("focus_inner"))
     rr(WIDTH + INNER, (0, 0, 0, 0))
     return big.resize((W, H), Image.Resampling.BOX)       # area average: no ringing on the 1 px line
+
+
+def visible_area(w) -> Tuple[float, float, float, float]:
+    """Remark 166: the part of the parents of ``w`` it can be seen in, in ``w``'s logical coordinates
+    (x0, y0, x1, y1): every parent clips its children, a scrolled column clips to its view."""
+    x0, y0, x1, y1 = -1e9, -1e9, 1e9, 1e9
+    px = py = 0.0                     # origin of w in the coordinates of node.master
+    node = w
+    while node is not None and getattr(node, "master", None) is not None:
+        m = node.master
+        if isinstance(m, ScrollArea) and node is m.inner:
+            px, py = px, py - m.scroll
+        elif isinstance(node, ScrollArea):
+            px, py = px + node.x, py + node.y
+        elif isinstance(node, Box):
+            px, py = px + node.lx, py + node.ly
+        else:
+            try:
+                px, py = px + node.winfo_x() / Scale.factor, py + node.winfo_y() / Scale.factor
+            except tk.TclError:
+                log.debug("visible_area: widget gone", exc_info=True)
+        if isinstance(m, ScrollArea):
+            mw, mh = m.view_w, m.view_h
+        elif isinstance(m, Box):
+            mw, mh = m.lw, m.lh
+        else:
+            try:
+                mw, mh = m.winfo_width() / Scale.factor, m.winfo_height() / Scale.factor
+            except tk.TclError:
+                log.debug("visible_area: parent gone", exc_info=True)
+                mw = mh = 1e9
+            if mw <= 1 / Scale.factor or mh <= 1 / Scale.factor:      # not mapped yet: no limit known
+                mw = mh = 1e9
+        x0, y0 = max(x0, -px), max(y0, -py)
+        x1, y1 = min(x1, -px + mw), min(y1, -py + mh)
+        node = m
+    return x0, y0, x1, y1
+
+
+def ring_rect(w, part) -> Tuple[float, float, float, float, float]:
+    """Remark 166: the (x, y, w, h, radius) the ring is drawn around — ``focus_rect`` moved in by EXTENT
+    for a card (``focus_inside``), then pulled in on any side that would leave the visible area."""
+    x, y, fw, fh, r = w.focus_rect(part)
+    if getattr(w, "focus_inside", False):
+        x, y, fw, fh, r = x + EXTENT, y + EXTENT, fw - 2 * EXTENT, fh - 2 * EXTENT, max(0.0, r - EXTENT)
+    ax0, ay0, ax1, ay1 = visible_area(w)
+    l, t, rr, b = x - EXTENT, y - EXTENT, x + fw + EXTENT, y + fh + EXTENT
+    if rr - l <= ax1 - ax0 and b - t <= ay1 - ay0:     # only when the whole ring can fit at all
+        dl, dt = max(0.0, ax0 - l), max(0.0, ay0 - t)
+        dr, db = max(0.0, rr - ax1), max(0.0, b - ay1)
+        if dl or dt or dr or db:
+            x, y, fw, fh = x + dl, y + dt, fw - dl - dr, fh - dt - db
+    return x, y, max(1.0, fw), max(1.0, fh), r
 
 
 def _walk(w):
@@ -315,7 +373,7 @@ class FocusManager:
             return
         try:
             w.delete(RING_TAG)
-            x, y, fw, fh, r = w.focus_rect(self.current[1])
+            x, y, fw, fh, r = ring_rect(w, self.current[1])
             w.create_image(S(x - EXTENT), S(y - EXTENT), image=self._photo(fw, fh, r), anchor="nw", tags=RING_TAG)
             w.tag_raise(RING_TAG)
         except tk.TclError:
@@ -323,7 +381,7 @@ class FocusManager:
 
     def _paint_strips(self, w) -> None:
         """The parts of the ring outside the widget, on strips in its parent (above the neighbours)."""
-        x, y, fw, fh, r = w.focus_rect(self.current[1])
+        x, y, fw, fh, r = ring_rect(w, self.current[1])
         photo = self._photo(fw, fh, r)
         ox, oy = S(x - EXTENT), S(y - EXTENT)
         pw, ph = photo.width(), photo.height()

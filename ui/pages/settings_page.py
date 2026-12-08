@@ -92,8 +92,25 @@ class SCard(Box):
 
     def _click(self, e):
         if e.y < S(CARD_H - 1):
-            self.is_open = not self.is_open
-            self.page.layout_content()
+            self.toggle()
+
+    def toggle(self) -> None:
+        self.is_open = not self.is_open
+        self.page.layout_content()
+
+    # remark 167: an expandable card's header is a Tab stop (like the cards of screens 2 and 3); Enter /
+    # Space open and close it; remark 166: its ring is drawn inside the card
+    focus_radius = 8.0
+    focus_inside = True
+
+    def focus_parts(self) -> list:
+        return [None] if self.expandable else []
+
+    def focus_rect(self, part) -> tuple:
+        return (0.0, 0.0, self.lw, float(self.head_h()), 8.0)
+
+    def focus_activate(self, part) -> None:
+        self.toggle()
 
     def draw(self):
         w, h = self.lw, self.lh

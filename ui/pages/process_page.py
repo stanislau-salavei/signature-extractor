@@ -323,6 +323,7 @@ class FineTuneCard(Box):
     # remark 134: the card header is one Tab stop; Enter / Space open and close the card
     focusable = True
     focus_radius = 8.0
+    focus_inside = True         # remark 166: the ring inside the card (the panel clips the sides)
 
     def focus_rect(self, part) -> tuple:
         return (0.0, 0.0, self.lw, 64.0 if self.open else self.lh, 8.0)
