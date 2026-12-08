@@ -82,7 +82,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "custom_sizes": [],
     "custom_colors": [],
     "window": None,               # remark 92: {"w", "h", "maximized"} — normal client size in logical px
-    "last_export": {},            # formats, size, custom_w/h, png_dpi, color, svg_mode — kept after «Готово»
+    "last_export": {},            # formats, size, custom_w/h, png_dpi, color, svg_mode … — this run only (remark 163)
     "settings_version": 5,
 }
 SETTINGS_VERSION = 5               # v5 (remark 154): the saved old default margin 0.5 mm becomes 0.1 once
@@ -90,6 +90,10 @@ SETTINGS_VERSION = 5               # v5 (remark 154): the saved old default marg
 OLD_MARGIN_DEFAULT = 2.0          # v1 default; v2 makes 0.5 mm the default in every mode
 OLD_MARGIN_DEFAULT_V4 = 0.5       # v2…v4 default; v5 (remark 154) makes 0.1 mm the default
 PNG_DPI_VALUES = (300, 600, 1200)
+
+# Remark 163: kept in memory for this run only (between photos and batches) — never read from or written to
+# the file; a new launch starts screen 3 from the Settings defaults.  An old file's "last_export" is dropped.
+SESSION_ONLY = ("last_export",)
 
 # An export default changed in Settings resets the remembered last-export value (stage 3 decision).
 LAST_EXPORT_LINKS: Dict[str, tuple] = {
@@ -271,6 +275,8 @@ class SettingsManager:
             if not isinstance(parsed, dict):
                 raise ValueError("settings root is not an object")
             for k in DEFAULT_SETTINGS:
+                if k in SESSION_ONLY:
+                    continue
                 if k in parsed and _valid(k, parsed[k]):
                     self.data[k] = parsed[k]
             dropped = self._drop_broken_items()
@@ -288,8 +294,8 @@ class SettingsManager:
                     self._migrate_margin(parsed)
                 self.data["settings_version"] = SETTINGS_VERSION
                 self._safe_save()
-            elif dropped:
-                self._safe_save()
+            elif dropped or any(k in parsed for k in SESSION_ONLY):
+                self._safe_save()           # remark 163: an old "last_export" leaves the file
         except Exception:
             log.warning("settings file damaged, defaults restored", exc_info=True)
             self.reset_notice = self._keep_broken_copy()
@@ -316,12 +322,7 @@ class SettingsManager:
         (user decision 2026-11-17: an auto-saved old default can't be told from a deliberate 600, so 600 is
         never migrated).  A missing value keeps the new default 1200."""
         if parsed.get("png_resolution") == 150:
-            self.data["png_resolution"] = 300
-        last = self.data.get("last_export")
-        if isinstance(last, dict) and last.get("png_dpi") == 150:
-            last = dict(last)
-            last["png_dpi"] = 300
-            self.data["last_export"] = last
+            self.data["png_resolution"] = 300       # (a saved last_export is not read since remark 163)
 
     def _migrate_margin(self, parsed: Dict[str, Any]) -> None:
         """Remark 154 (once, v4 → v5): «Поле рамки» 0.5 mm — the old default every earlier version saved —
@@ -337,12 +338,7 @@ class SettingsManager:
         saved at once, so a user who picks «Синий» again later keeps it."""
         if parsed.get("default_color") != "blue":
             return
-        self.data["default_color"] = "bright_blue"
-        last = self.data.get("last_export")
-        if isinstance(last, dict) and last.get("color") == "blue":
-            last = dict(last)
-            last["color"] = "bright_blue"
-            self.data["last_export"] = last
+        self.data["default_color"] = "bright_blue"     # (a saved last_export is not read since remark 163)
 
     def _safe_save(self) -> None:
         if self.read_failed:            # remark 128: the existing file couldn't be read, so it is not replaced
@@ -428,6 +424,7 @@ class SettingsManager:
             log.warning("settings: cannot remove %s", lock, exc_info=True)
 
     def _write(self, data: Dict[str, Any]) -> None:
+        data = {k: v for k, v in data.items() if k not in SESSION_ONLY}     # remark 163
         fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix="settings_", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -447,7 +444,8 @@ class SettingsManager:
 
     def set(self, key: str, value: Any) -> None:
         self.data[key] = value
-        self._safe_save()
+        if key not in SESSION_ONLY:         # remark 163: screen-3 memory is not written
+            self._safe_save()
 
     def set_export_default(self, key: str, value: Any) -> None:
         """Set an export default from Settings and forget the remembered last-export value for it."""

@@ -19,11 +19,39 @@ def settings_mod(tmp_path, monkeypatch):
     return importlib.reload(mod)
 
 
-def test_last_export_survives_reload(settings_mod):
+def test_r163_last_export_is_kept_for_this_run_only(settings_mod, tmp_path):
     s = settings_mod.SettingsManager([])
-    s.set("last_export", {"formats": ["SVG"], "size": "original", "png_dpi": 150})
-    s2 = settings_mod.SettingsManager([])
-    assert s2.get("last_export")["png_dpi"] == 150
+    s.set("last_export", {"formats": ["SVG"], "size": "original", "png_dpi": 600})
+    assert s.get("last_export")["png_dpi"] == 600                   # this run: screen 3 remembers it
+    s.set("theme", "dark")                                          # any later save does not write it either
+    saved = json.loads((tmp_path / "Signature Extractor" / "settings.json").read_text(encoding="utf-8"))
+    assert "last_export" not in saved and saved["theme"] == "dark"
+    s2 = settings_mod.SettingsManager([])                            # a new launch: the Settings defaults
+    assert s2.get("last_export") == {}
+
+
+def test_r163_old_last_export_is_dropped_from_the_file(settings_mod, tmp_path):
+    f = tmp_path / "Signature Extractor" / "settings.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"settings_version": settings_mod.SETTINGS_VERSION, "dxf_line_mm": 0.3,
+                             "last_export": {"dxf_line_mm": 0.5, "formats": ["SVG"]}}), encoding="utf-8")
+    s = settings_mod.SettingsManager([])
+    assert s.get("last_export") == {} and s.get("dxf_line_mm") == 0.3
+    assert ex.resolve_dxf_line(s.get("last_export"), s.get("dxf_line_mm")) == 0.3
+    saved = json.loads(f.read_text(encoding="utf-8"))
+    assert "last_export" not in saved and saved["dxf_line_mm"] == 0.3
+    assert saved["settings_version"] == settings_mod.SETTINGS_VERSION == 5      # no version bump needed
+
+
+def test_r163_merge_on_save_never_writes_last_export(settings_mod, tmp_path):
+    a = settings_mod.SettingsManager([])
+    b = settings_mod.SettingsManager([])                            # a second window (remark 144)
+    a.set("last_export", {"formats": ["DXF"]})
+    b.set("theme", "dark")
+    a.set_export_default("png_resolution", 600)
+    saved = json.loads((tmp_path / "Signature Extractor" / "settings.json").read_text(encoding="utf-8"))
+    assert "last_export" not in saved and saved["theme"] == "dark" and saved["png_resolution"] == 600
+    assert a.get("last_export") == {"formats": ["DXF"]} and b.get("last_export") == {}
 
 
 def test_settings_default_resets_remembered_value(settings_mod):
@@ -36,7 +64,7 @@ def test_settings_default_resets_remembered_value(settings_mod):
     assert "formats" not in s.get("last_export")
     s.set_export_default("default_size", "15x5")
     assert s.get("last_export") == {}
-    # persisted
+    # the default is saved; the remembered values are not (remark 163)
     s2 = settings_mod.SettingsManager([])
     assert s2.get("png_resolution") == 300 and s2.get("last_export") == {}
 
@@ -127,10 +155,11 @@ def test_saved_blue_default_is_migrated_once(appdata, ver):
     f = _write(appdata, data)
     s = CS.SettingsManager([])
     assert s.get("default_color") == "bright_blue"
-    assert s.get("last_export") == {"color": "bright_blue", "formats": ["PNG"]}    # screen 3 follows
+    assert s.get("last_export") == {}                  # remark 163: an old remembered export is dropped
     assert s.get("custom_colors") == custom                                       # own colours untouched
     saved = json.loads(f.read_text(encoding="utf-8"))
     assert saved["settings_version"] == CS.SETTINGS_VERSION and saved["default_color"] == "bright_blue"
+    assert "last_export" not in saved
     # the user picks «Синий» again: it stays after the next start
     s.set_export_default("default_color", "blue")
     assert CS.SettingsManager([]).get("default_color") == "blue"
@@ -142,7 +171,7 @@ def test_other_defaults_are_kept(appdata, default):
                      "custom_colors": [{"id": "1", "hex": "#5B3FA0"}], "last_export": {"color": "blue"}})
     s = CS.SettingsManager([])
     assert s.get("default_color") == default
-    assert s.get("last_export") == {"color": "blue"}         # a deliberate «Синий» on screen 3 stays
+    assert s.get("last_export") == {}                         # remark 163: not read from the file
 
 
 def test_v3_file_without_default_colour_and_v4_blue(appdata):
@@ -249,10 +278,10 @@ def test_settings_default_resets_remembered_mode(tmp_path, monkeypatch):
     assert "svg_mode" in mod.LAST_EXPORT_LINKS
     s.set("last_export", {"formats": ["SVG"], "svg_mode": "original"})
     s.set_export_default("svg_mode", "stroke")
+    assert "svg_mode" not in s.get("last_export") and s.get("last_export")["formats"] == ["SVG"]
+    assert ex.resolve_svg_mode(s.get("last_export"), s.get("svg_mode")) == "stroke"
     s2 = mod.SettingsManager([])
-    assert s2.get("svg_mode") == "stroke"
-    assert "svg_mode" not in s2.get("last_export") and s2.get("last_export")["formats"] == ["SVG"]
-    assert ex.resolve_svg_mode(s2.get("last_export"), s2.get("svg_mode")) == "stroke"
+    assert s2.get("svg_mode") == "stroke" and s2.get("last_export") == {}       # remark 163: a new launch
 
 
 def _write_r5(tmp_path, data):
@@ -268,7 +297,7 @@ def test_png_dpi_migration_v2(settings_mod, tmp_path, saved, expected):
                           "last_export": {"png_dpi": 150, "formats": ["PNG"]}})
     s = settings_mod.SettingsManager([])
     assert s.get("png_resolution") == expected
-    assert s.get("last_export") == {"png_dpi": 300, "formats": ["PNG"]}
+    assert s.get("last_export") == {}                 # remark 163: an old remembered export is dropped
     assert json.loads(f.read_text(encoding="utf-8"))["settings_version"] == CS.SETTINGS_VERSION     # remark 126: v4, 154: v5
 
 

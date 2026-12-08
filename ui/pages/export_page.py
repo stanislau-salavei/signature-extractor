@@ -255,10 +255,14 @@ class ExportPage(SaveFlowMixin, Box):
         self.area.hide()
 
     def remember(self):
-        self.settings.set("last_export", {"formats": list(self.selected_formats()), "size": self.size_key,
-                                          "png_dpi": self.png_dpi, "custom_w": self.custom_w,
-                                          "custom_h": self.custom_h, "color": self.color_key,
-                                          "svg_mode": self.svg_mode, "svg_line_mm": self.svg_line_mm})
+        """Screen-3 values for the next photo / batch of this run (remark 163: memory only).  Merged into what
+        the cards already remembered, so a quick «Толщина DXF» survives «Сохранить»."""
+        last = dict(self.settings.get("last_export") or {})
+        last.update({"formats": list(self.selected_formats()), "size": self.size_key,
+                     "png_dpi": self.png_dpi, "custom_w": self.custom_w,
+                     "custom_h": self.custom_h, "color": self.color_key,
+                     "svg_mode": self.svg_mode, "svg_line_mm": self.svg_line_mm})
+        self.settings.set("last_export", last)
 
     # ------------------------------------------------------------------ actions
     def changed(self):
