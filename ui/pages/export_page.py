@@ -448,9 +448,13 @@ class ExportPage(SaveFlowMixin, Box):
         self.png_dpi = ex.DPI_CHOICES[i]
         self.changed()
 
+    def margin_allowed(self, v: float) -> bool:
+        """«Поле рамки» 0…20 mm that leaves room inside the current size (remark 155: also the ▲/▼ limit)."""
+        return 0 <= v <= ex.MAX_MARGIN_MM and ex.margin_fits(self.size_choice(), round(v, 1))
+
     def apply_margin(self, text):
         v = ex.parse_number(text)
-        if v is None or not (0 <= v <= 20) or not ex.margin_fits(self.size_choice(), round(v, 1)):
+        if v is None or not self.margin_allowed(v):
             return False
         self.margin_mm = round(v, 1)
         self.settings.set("crop_margin_mm", self.margin_mm)

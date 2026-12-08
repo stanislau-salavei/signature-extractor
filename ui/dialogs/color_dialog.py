@@ -19,6 +19,7 @@ from ui.dialogs.content import ContentDialog
 from ui.theme import S, Scale, Theme, text_width
 from ui.widgets.base import Box
 from ui.widgets.controls import TextBox
+from ui.widgets.spins import rgb_spin
 
 log = logging.getLogger(__name__)
 
@@ -168,8 +169,10 @@ class CustomColorDialog(ContentDialog):
         self.f_hex = TextBox(self.board, app, "", width=hex_w, bg="dialog", apply_button=False, font_px=13,
                              allow=hexok, chip=lambda: ex.rgb_to_hex(self.rgb()),
                              on_apply=lambda s: self._commit("hex"), on_change=lambda s: self._live("hex"))
-        self.f_rgb = [TextBox(self.board, app, "", width=0, fit="255", bg="dialog", apply_button=False, font_px=13, allow=num,
-                              on_apply=lambda s: self._commit("rgb"), on_change=lambda s: self._live("rgb"))
+        # remark 159: ▲/▼ step 1 (0…255), the colour follows live; no «×» so the fields keep their width
+        self.f_rgb = [TextBox(self.board, app, "", width=rgb_w, fit="255", bg="dialog", apply_button=False, font_px=13,
+                              allow=num, on_apply=lambda s: self._commit("rgb"), on_change=lambda s: self._live("rgb"),
+                              spin=rgb_spin(), clearable=False)
                       for _ in range(3)]
         self.f_name = TextBox(self.board, app, self._name, width=378, bg="dialog", apply_button=False, font_px=13,
                               placeholder=app.t("color.name_placeholder"), on_apply=lambda s: self.submit() or True)

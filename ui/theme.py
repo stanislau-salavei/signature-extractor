@@ -81,6 +81,7 @@ TOKENS: Dict[str, Tuple[str, str]] = {
     "input_hover": ("#F9F9F9", "#3C3C3C"),
     "input_focus": ("#FFFFFF", "#1F1F1F"),
     "input_bottom": ("#8A8A8A", "#9A9A9A"),
+    "spin_hover": ("#F0F0F0", blend(W, 0.08, "#3C3C3C")),    # remark 155: hovered ▲/▼ inside a number field
     # stepper / segmented
     "seg_track": ("#F3F3F3", "#272727"),
     "seg_track_stroke": ("#E5E5E5", blend(W, 0.09, "#272727")),

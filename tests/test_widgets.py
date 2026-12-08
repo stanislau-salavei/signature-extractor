@@ -379,8 +379,15 @@ def test_number_fields_fit_value_with_x(settings_app):
              "svg.line": ep.c_svg.line}
     for name, b in boxes.items():
         assert b.fit == "12,34", name
-        assert b.box_w >= 11 + text_width("12,34", 14) + TextBox.CLEAR_AREA, name
-        assert 76 <= b.box_w <= 86, (name, b.box_w)      # ~80 px
+        spin = b.spin_extra()
+        assert spin == 20, name                          # remarks 155–157: ▲/▼ inside, the field is 20 px wider
+        if b.clearable:
+            assert b.box_w >= 11 + text_width("12,34", 14) + TextBox.CLEAR_AREA + spin, name
+            assert 96 <= b.box_w <= 106, (name, b.box_w)      # ~80 px + 20
+        else:                                            # remark 157: «Свой размер» has no «×» (fits the card)
+            assert name in ("export.w", "export.h")
+            assert b.box_w >= 11 + text_width("12,34", 14) + 4 + spin, name
+            assert 70 <= b.box_w <= 80, (name, b.box_w)
     # real entry room with «×» visible
     tb = _textbox(settings_app, "12,34")
     try:

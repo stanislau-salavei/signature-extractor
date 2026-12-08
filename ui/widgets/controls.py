@@ -415,6 +415,23 @@ class ComboBox(Control):
 
 
 # --------------------------------------------------------------------------- TextBox
+class Spin:
+    """Remark 155: step arrows of a number :class:`TextBox`.  ``ok(v)`` = the value may be applied (the same
+    rule as the field's validation), ``parse(text)`` → number or None, ``fmt(v)`` → field text.  Values are
+    rounded to ``digits`` decimals, so 0,1 + 0,2 is 0,3 and not 0,30000000000000004."""
+
+    def __init__(self, step: float, ok: Callable[[float], bool], parse: Callable[[str], Optional[float]],
+                 fmt: Callable[[float], str], digits: int = 1, apply: bool = True, start: Optional[float] = None):
+        """``apply`` = False (dialogs, remarks 158 / 159): a step only changes the text (and calls
+        ``on_change`` as typing does); the dialog's own button applies.  ``start`` = the value an empty
+        field steps from (None: the arrows are inactive while it is empty)."""
+        self.step, self.ok, self.parse, self.fmt, self.digits = step, ok, parse, fmt, digits
+        self.apply, self.start = apply, start
+
+    def round(self, v: float) -> float:
+        return round(float(v) + 0.0, self.digits) + 0.0
+
+
 class TextBox(Box):
     """Win11 TextBox: 32 high, radius 4, padding 0 4 0 11, text 14; thin stroke + darker bottom line;
     focus = 2 px accent line at the bottom only; «×» 24×24 inside (visible with text + focus);
@@ -425,17 +442,31 @@ class TextBox(Box):
     with the real font: 11 + text + caret + 30 px «×» area), e.g. «12,34» for numbers, «255» for
     R/G/B; ``width`` is then a minimum.  «×» / «✓» keep the keyboard focus in the entry (their
     press is handled here and stops the CustomTkinter «focus the clicked widget» binding), «×»
-    stays visible while it is pressed, and a click anywhere on the field puts the caret in it."""
+    stays visible while it is pressed, and a click anywhere on the field puts the caret in it.
+
+    Remark 155: ``spin`` = :class:`Spin` adds small ▲/▼ arrows stacked at the right inside the field
+    (20×13 each, 3 px from the right edge, chevrons 12 px): a click steps the value by ``spin.step``,
+    holding repeats it (after 400 ms, then every 80 ms), ↑/↓ in the field do the same, and the new
+    value is applied at once like typing it + Enter.  An arrow is inactive (grey, no hover) when the
+    next value is not allowed (``spin.ok``).  The field is 20 px wider; while typing «×» sits left of them."""
 
     CLEAR_AREA = 30     # «×» 24 + 4 right padding + 2 gap before the text (remark 33: 32 → 30)
+    SPIN_W, SPIN_H, SPIN_R, SPIN_GAP, SPIN_ICON = 20, 13, 3, 1, 12    # remark 155 (approved mockup)
+    SPIN_DELAY_MS, SPIN_REPEAT_MS = 400, 80
 
     def __init__(self, master, app, value: str = "", width: float = 80, bg: str = "card",
                  on_apply: Optional[Callable[[str], bool]] = None,
                  allow: Optional[Callable[[str], bool]] = None, apply_button: bool = True,
                  placeholder: str = "", font_px: float = 14, chip: Optional[Callable[[], str]] = None,
-                 on_change: Optional[Callable[[str], None]] = None, fit: Optional[str] = None):
+                 on_change: Optional[Callable[[str], None]] = None, fit: Optional[str] = None,
+                 spin: Optional["Spin"] = None, clearable: bool = True):
         super().__init__(master, bg=bg)
         self.app = app
+        self.spin = spin
+        self.clearable = clearable          # remark 159: False = no «×» (R/G/B keep their width with the arrows)
+        self.spin_hover: Optional[str] = None      # "up" | "down" | None (remark 155)
+        self._spin_job = None
+        self._spin_dir = 0
         self.font_px, self.chip, self.on_change = font_px, chip, on_change
         self.min_w = width
         self.fit = fit
@@ -457,8 +488,13 @@ class TextBox(Box):
         self.entry.bind("<Escape>", self._esc)
         self.entry.bind("<KeyRelease>", self._key_release)
         self.bind("<Enter>", lambda e: self._set_hover(True))
-        self.bind("<Leave>", lambda e: self._set_hover(False))
+        self.bind("<Leave>", self._leave)
         self.bind("<Button-1>", self._click_field)
+        if spin is not None:
+            self.entry.bind("<Up>", lambda e: self._spin_key(1))
+            self.entry.bind("<Down>", lambda e: self._spin_key(-1))
+            self.bind("<Motion>", self._spin_motion)
+            self.bind("<ButtonRelease-1>", lambda e: self._spin_stop())
         self.clear_btn = IconButton(self, "clear", 10, bg="input_focus", command=self.clear,
                                     tooltip=lambda: app.t("common.textbox.clear.tooltip"), color="muted")
         self.apply_btn = Button(self, "", kind="secondary", icon="check", bg=bg, command=self.apply,
@@ -489,11 +525,15 @@ class TextBox(Box):
         if not self.fit:
             return 0.0
         left = 39 if self.chip else 11
-        return float(math.ceil(left + text_width(self.fit, self.font_px) + 3 + self.CLEAR_AREA))
+        return float(math.ceil(left + text_width(self.fit, self.font_px) + 3 + (self.CLEAR_AREA if self.clearable else 4)))
 
     @property
     def box_w(self) -> float:
-        return max(self.min_w, self.fit_width())
+        return max(self.min_w, self.fit_width() + self.spin_extra())
+
+    def spin_extra(self) -> float:
+        """Remark 155: the arrows take 20 + 3 + 1 px instead of the 4 px right padding (field +20)."""
+        return float(self.SPIN_W + self.SPIN_R + self.SPIN_GAP - 4) if self.spin is not None else 0.0
 
     @box_w.setter
     def box_w(self, v: float) -> None:
@@ -514,7 +554,101 @@ class TextBox(Box):
             self.entry.focus_set()
         return "break"
 
-    def _click_field(self, _e=None):
+    # remark 155: step arrows -----------------------------------------------------
+    def spin_part(self, x: float, y: float) -> Optional[str]:
+        """«up» / «down» for a point (logical px) on an arrow, else None."""
+        if self.spin is None:
+            return None
+        x0 = self.box_w - self.SPIN_R - self.SPIN_W
+        if not (x0 <= x < x0 + self.SPIN_W and 0 <= y < 32):
+            return None
+        return "up" if y < 16 else "down"
+
+    def spin_base(self) -> Optional[float]:
+        """The value a step starts from: valid typed text, else the applied value."""
+        sp = self.spin
+        text = self.entry.get()
+        typed = sp.parse(text)
+        if typed is not None and text != self.value and sp.ok(sp.round(typed)):
+            return sp.round(typed)
+        cur = sp.parse(self.value)
+        if cur is None and sp.start is not None and not text.strip():
+            return sp.round(sp.start)           # an empty field (37 «Добавить размер»)
+        return None if cur is None else sp.round(cur)
+
+    def spin_next(self, d: int) -> Optional[float]:
+        """The value one step up (d=1) / down (d=-1), or None when it isn't allowed (the arrow is inactive)."""
+        base = self.spin_base()
+        if base is None:
+            return None
+        v = self.spin.round(base + d * self.spin.step)
+        return v if self.spin.ok(v) else None
+
+    def spin_enabled(self, part: str) -> bool:
+        return self.spin is not None and not getattr(self, "disabled", False) and self.spin_next(1 if part == "up" else -1) is not None
+
+    def step(self, d: int) -> bool:
+        """One step; the value is applied at once (like typing it + Enter).  False when not allowed."""
+        v = self.spin_next(d)
+        if v is None:
+            return False
+        text = self.spin.fmt(v)
+        self.set(text)
+        if self.spin.apply:
+            self.apply()
+        elif self.on_change:
+            self.on_change(text)            # as typing: the dialog follows live
+        self.redraw()
+        return True
+
+    def _spin_key(self, d: int):
+        self.step(d)
+        return "break"          # not the screen's ↑/↓ (remark 134)
+
+    def _spin_press(self, part: str) -> None:
+        self._spin_stop()
+        self._spin_dir = 1 if part == "up" else -1
+        if self.step(self._spin_dir):
+            self._spin_job = self.after(self.SPIN_DELAY_MS, self._spin_repeat)
+
+    def _spin_repeat(self) -> None:
+        self._spin_job = None
+        if self._spin_dir and self.step(self._spin_dir):
+            self._spin_job = self.after(self.SPIN_REPEAT_MS, self._spin_repeat)
+
+    def _spin_stop(self) -> None:
+        self._spin_dir = 0
+        if self._spin_job is not None:
+            try:
+                self.after_cancel(self._spin_job)
+            except tk.TclError:
+                log.debug("TextBox._spin_stop: tk.TclError caught", exc_info=True)   # remark 81
+            self._spin_job = None
+
+    def _spin_motion(self, e) -> None:
+        part = self.spin_part(e.x / Scale.factor, e.y / Scale.factor)
+        if part is not None and not self.spin_enabled(part):
+            part = None
+        if part != self.spin_hover:
+            self.spin_hover = part
+            self.redraw()
+
+    def _leave(self, _e=None):
+        self._spin_stop()
+        if self.spin_hover is not None:
+            self.spin_hover = None
+        self._set_hover(False)
+
+    def _click_field(self, e=None):
+        if e is not None and self.spin is not None:
+            part = self.spin_part(e.x / Scale.factor, e.y / Scale.factor)
+            if part is not None:
+                if self.spin_enabled(part):
+                    self._spin_press(part)
+                return "break"
+        return self._click_field_text(e)
+
+    def _click_field_text(self, _e=None):
         """Click on the padding / placeholder / empty field: caret into the entry (remark 33).
 
         With the placeholder shown the entry sits off-canvas (unmapped) and cannot take the focus,
@@ -614,12 +748,25 @@ class TextBox(Box):
         if h != self.hover:
             self.hover = h
             self.redraw()
+        elif not h and self.spin is not None:
+            self.redraw()        # the arrow hover is gone
+
+    def _draw_spin(self, w: float, fill: str) -> None:
+        """Remark 155: ▲ over ▼ at the right inside the field (approved mockup r155)."""
+        x0, hh, ci = w - self.SPIN_R - self.SPIN_W, self.SPIN_H, self.SPIN_ICON
+        for part, y0, name in (("up", 16 - hh, "chev_up"), ("down", 16, "chev_down")):
+            ok = self.spin_enabled(part)
+            hov = ok and self.spin_hover == part
+            if hov:
+                self.rrect(x0, y0, self.SPIN_W, hh, 3, "spin_hover", None, bg=fill)
+            col = "text" if hov else ("muted" if ok else "disabled")
+            self.icon(name, x0 + (self.SPIN_W - ci) / 2, y0 + (hh - ci) / 2, ci, col)
 
     def _update_clear(self):
-        show = (self.focused and bool(self.entry.get())) or self.clear_btn.pressed
+        show = self.clearable and ((self.focused and bool(self.entry.get())) or self.clear_btn.pressed)
         if show:
             self.clear_btn.set_bg("input_focus")
-            self.clear_btn.geom(self.box_w - 4 - 24, (32 - 24) / 2, 24, 24)
+            self.clear_btn.geom(self.box_w - 4 - self.spin_extra() - 24, (32 - 24) / 2, 24, 24)
             self.clear_btn.lift()
         else:
             self.clear_btn.hide()
@@ -634,7 +781,10 @@ class TextBox(Box):
             fill = "input_hover" if self.hover else "input"
             self.rrect(0, 0, w, 32, 4, fill, "ctl_stroke", stroke_bottom="input_bottom")
         c = Theme.c(fill)
-        right = 4 + (self.CLEAR_AREA - 4 if (self.focused and self.entry.get()) else 0)
+        right = 4 + self.spin_extra() + (self.CLEAR_AREA - 4 if (self.clearable and self.focused and self.entry.get())
+                                         else 0)
+        if self.spin is not None:
+            self._draw_spin(w, fill)
         left = 11
         if self.chip:
             self.rrect(13, 7, 18, 18, 4, self.chip(), "check_off_stroke")

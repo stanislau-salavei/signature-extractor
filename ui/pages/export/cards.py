@@ -11,6 +11,7 @@ from ui import gfx
 from ui.theme import F, S, Scale, Theme, blend, elide, text_width
 from ui.widgets.base import Box, Control
 from ui.widgets.controls import ComboBox, IconButton, Link, Radio, Segmented, TextBox, Toggle
+from ui.widgets.spins import line_spin, margin_spin, size_spin
 from ui.widgets.overlay import MenuItem, MenuPopup, widget_rect
 
 log = logging.getLogger(__name__)
@@ -92,18 +93,24 @@ class SizeCard(Card):
         self.combo = ComboBox(self, app, bg="card", width=SIZE_COMBO_W, max_width=SIZE_COMBO_W, font_px=13, chev_px=12,
                               min_list_width=236, command=page.select_size_index)
         # remark 33: number fields fit «12,34» with «×» visible
+        # remark 157: ▲/▼ step 1 mm within the same limits as typing (room inside «Поле рамки», ≤ 2000 mm);
+        # no «×» here, so both fields with their «✓» still fit the 424 px card (17+52+10+119+16+48+10+119 = 391)
         self.w_box = TextBox(self, app, "20", width=0, fit=NUM_FIT, bg="card", allow=_num_allowed,
-                             on_apply=lambda t: page.set_custom("w", t))
+                             on_apply=lambda t: page.set_custom("w", t),
+                             spin=size_spin(app, lambda v: ex.valid_box_size(v, page.custom_h, page.margin_mm)), clearable=False)
         self.h_box = TextBox(self, app, "8", width=0, fit=NUM_FIT, bg="card", allow=_num_allowed,
-                             on_apply=lambda t: page.set_custom("h", t))
+                             on_apply=lambda t: page.set_custom("h", t),
+                             spin=size_spin(app, lambda v: ex.valid_box_size(page.custom_w, v, page.margin_mm)), clearable=False)
         self.save_link = Link(self, "", 13, "accent_text", bg="card", command=page.save_template)
         # remark 34: a saved template is selected → «Удалить шаблон», same blue link as «Сохранить как шаблон»
         self.delete_link = Link(self, "", 13, "accent_text", bg="card", command=page.delete_template)
         # remark 15: «Поле рамки» lives here (it applies to every size mode and format)
         self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_size, hover_token="card_hover")
         self.chev.focusable = False          # remark 134: the card header is the stop
+        # remark 154: the default is 0,1; remark 155: ▲/▼ step 0,1 mm (allowed = what apply_margin accepts)
         self.margin = TextBox(self, app, ex.format_plain_number(ex.DEFAULT_MARGIN_MM, app.i18n.lang), width=0,
-                              fit=NUM_FIT, bg="card", allow=_num_allowed, on_apply=page.apply_margin)   # remark 154
+                              fit=NUM_FIT, bg="card", allow=_num_allowed, on_apply=page.apply_margin,
+                              spin=margin_spin(app, page.margin_allowed))
         self.bind("<ButtonRelease-1>", lambda e: page.toggle_size() if e.y < S(58) else None)
         self.mode = "none"   # none | custom | nodpi | template
         self._mt = 0.0       # top of the margin row
@@ -298,14 +305,14 @@ class FormatCard(Card):
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_dxf, hover_token="card_hover")
             self.chev.focusable = False          # remark 134: the card header is the stop
             self.line = TextBox(self, page.app, "0,18", width=0, fit=NUM_FIT, bg="card", allow=_line_allowed,
-                                on_apply=page.apply_dxf_line)
+                                on_apply=page.apply_dxf_line, spin=line_spin(page.app))       # remark 156
             self.bind("<ButtonRelease-1>", lambda e: page.toggle_dxf() if e.y < S(62) else None)
         if code == "SVG":
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_svg, hover_token="card_hover")
             self.chev.focusable = False          # remark 134: the card header is the stop
             self.modes = [Radio(self, "", bg="card", command=lambda m=m: page.set_svg_mode(m)) for m in ex.SVG_MODES]
             self.line = TextBox(self, page.app, "0,18", width=0, fit=NUM_FIT, bg="card", allow=_line_allowed,
-                                on_apply=page.apply_svg_line)
+                                on_apply=page.apply_svg_line, spin=line_spin(page.app))       # remark 156
             self.bind("<ButtonRelease-1>", lambda e: page.toggle_svg() if e.y < S(62) else None)
         if code == "PNG":
             self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_png, hover_token="card_hover")
@@ -391,11 +398,15 @@ class FormatCard(Card):
                 self.create_rectangle(S(17), S(ry), S(self.lw - 17), S(ry + 1), fill=Theme.c("divider"), width=0)
                 self.text(17, ry + 20, t("export.svg.line"), 13)
                 self.create_text(S(17), S(ry + 29), text=t("export.svg.line.desc"), font=F(12), fill=Theme.c("muted"),
-                                 anchor="nw", width=S(270))
+                                 anchor="nw", width=S(self.desc_room()))
         if self.code == "DXF" and p.dxf_open:
             self.text(17, 82, t("export.dxf.line"), 13)
             self.create_text(S(17), S(91), text=t("export.dxf.line.desc"), font=F(12), fill=Theme.c("muted"),
-                             anchor="nw", width=S(270))
+                             anchor="nw", width=S(self.desc_room()))
+
+    def desc_room(self) -> float:
+        """Remark 156: the grey line under «Толщина линии» wraps before the (20 px wider) field, 12 px gap."""
+        return min(270.0, self.lw - 17 - self.line.natural_width() - 12 - 17)
 
 
 class InfoBar(Box):

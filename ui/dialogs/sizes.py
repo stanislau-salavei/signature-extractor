@@ -16,6 +16,7 @@ from ui.dialogs.content import ContentDialog
 from ui.theme import text_width
 from ui.widgets.base import Box
 from ui.widgets.controls import TextBox
+from ui.widgets.spins import size_spin
 
 log = logging.getLogger(__name__)
 
@@ -165,8 +166,10 @@ class SizeDialog(ContentDialog):
                 ("h", x + 25 + cw + COL_GAP, top + 2 * (LABEL_H + LABEL_GAP) + FIELD_H + ROW_GAP, cw, _num_allowed))
         self.boxes = {}
         for i, (k, bx, by, bw, allow) in enumerate(spec):
+            # remark 158: ▲/▼ step 1 mm in «Ширина» / «Высота» (they only change the field; «Сохранить» applies)
+            spin = None if k == "name" else size_spin(self.app, self._spin_ok(k), apply=False)
             tb = TextBox(self.root, self.app, old.get(k, self.init[i]), width=bw, bg="dialog", apply_button=False,
-                         allow=allow, on_apply=lambda _t: self._activate(0) or True)
+                         allow=allow, on_apply=lambda _t: self._activate(0) or True, spin=spin)
             if k != "name":
                 tb.entry.configure(justify="center")      # 37 / 49: the numbers are centred
             tb.geom(bx, by, bw, FIELD_H)
@@ -175,6 +178,13 @@ class SizeDialog(ContentDialog):
             self.boxes[k] = tb
         first = self.boxes["name"]
         self.root.after(10, lambda: (first.entry.focus_set(), first.entry.select_range(0, "end")))
+
+    def _spin_ok(self, k):
+        """The same limit as :meth:`valid` for one side."""
+        def ok(v):
+            margin = float(self.app.settings.get("crop_margin_mm", ex.DEFAULT_MARGIN_MM) or 0)
+            return ex.valid_box_size(v, 2000, margin) if k == "w" else ex.valid_box_size(2000, v, margin)
+        return ok
 
     def values(self):
         name = self.boxes["name"].entry.get().strip()

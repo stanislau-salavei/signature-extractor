@@ -25,6 +25,7 @@ from ui.dialogs.sizes import SizeDialog, confirm_delete_size
 from ui.theme import S, Theme, elide, text_width
 from ui.widgets.base import Box
 from ui.widgets.controls import Button, CheckRow, ComboBox, IconButton, Link, Radio, TextBox, Toggle
+from ui.widgets.spins import line_spin, margin_spin
 from ui.widgets.overlay import MenuItem, MenuPopup, widget_rect
 from ui.widgets.scroll import ScrollArea
 
@@ -169,12 +170,12 @@ class SettingsPage(Box):
                            lambda: t("settings.svg_mode.desc"), extra_h=self._svg_row_h)
         self.svg_combo = ComboBox(self.c_svg, app, bg="card", command=lambda i: self._set_svg_mode(ex.SVG_MODES[i]))
         self.svg_line_box = TextBox(self.c_svg, app, self._svg_line_text(), width=0, fit="12,34", bg="card",
-                                    on_apply=self._apply_svg_line, allow=_line_allowed)
+                                    on_apply=self._apply_svg_line, allow=_line_allowed, spin=line_spin(app))   # 156
         # remark 50 (mockup /workspace/rewrite/mockup_r50): «Толщина DXF» — field «Толщина линии» in mm,
         # the default of the DXF card on screen 3; the number is left-aligned as in «Поле рамки при обрезке»
         self.c_dxf = SCard(inner, self, "svg_thickness", lambda: t("settings.dxf_line"), lambda: t("settings.dxf_line.desc"))
         self.dxf_line_box = TextBox(self.c_dxf, app, self._dxf_line_text(), width=0, fit="12,34", bg="card",
-                                    on_apply=self._apply_dxf_line, allow=_line_allowed)
+                                    on_apply=self._apply_dxf_line, allow=_line_allowed, spin=line_spin(app))   # 156
         self.c_sizes = SCard(inner, self, "size", lambda: t("settings.sizes"), None, summary=self._size_summary,
                              expandable=True, body_h=self._sizes_body_h)
         self.size_more: List[IconButton] = []     # «…» per row (36, 52)
@@ -182,7 +183,8 @@ class SettingsPage(Box):
                                    command=self._add_size)
         self.c_margin = SCard(inner, self, "margin", lambda: t("settings.margin"), lambda: t("settings.margin.desc"))
         self.margin_box = TextBox(self.c_margin, app, self._margin_text(), width=0, fit="12,34", bg="card",
-                                  on_apply=self._apply_margin, allow=_margin_allowed)
+                                  on_apply=self._apply_margin, allow=_margin_allowed,
+                                  spin=margin_spin(app, lambda v: 0 <= v <= ex.MAX_MARGIN_MM))   # remark 155
         # remark 47 (mockup /workspace/rewrite/mockup_colors): an expander like «Размеры подписи» — collapsed:
         # swatch + name of the default colour; open: a row per colour with «…», the «По умолчанию» badge and
         # «Добавить цвет» at the bottom
@@ -410,7 +412,7 @@ class SettingsPage(Box):
 
     def _apply_margin(self, text):
         v = ex.parse_number(text)
-        if v is None or not (0 <= v <= 20):
+        if v is None or not (0 <= v <= ex.MAX_MARGIN_MM):
             return False
         self.app.settings.set("crop_margin_mm", round(v, 1))
         self.margin_box.set(self._margin_text())
