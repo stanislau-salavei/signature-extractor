@@ -65,6 +65,7 @@ class Card(Box):
     # remark 134: an expandable card's header is one Tab stop (like «Тонкая настройка» on screen 2);
     # Enter / Space open and close it
     focus_radius = 8.0
+    focus_inside = True         # remark 166: the ring inside the card (the column clips the sides)
 
     def focus_parts(self) -> list:
         chev = getattr(self, "chev", None)
@@ -176,8 +177,10 @@ class SizeCard(Card):
             if self.mode != "none":   # hairline between the size options and the margin row
                 self.create_rectangle(S(1), S(mt - 1), S(self.lw - 1), S(mt), fill=Theme.c("divider"), width=0)
             self.text(17, mt + 20, t("export.png.margin"), 13)
+            # remark 165: the grey line wraps before the field (12 px gap), like «Толщина линии» (156)
+            room = min(270.0, self.lw - 17 - self.margin.natural_width() - 12 - 17)
             self.create_text(S(17), S(mt + 29), text=t("settings.margin.desc"), font=F(12), fill=Theme.c("muted"),
-                             anchor="nw", width=S(270))
+                             anchor="nw", width=S(room))
 
 
 class Swatch(Control):

@@ -31,6 +31,9 @@ CHANGED = {
     "help.formats.png_margin": "164", "help.formats.dxf_text": "164", "help.formats.svg_thickness": "164",
     "help.formats.size_custom": "164", "help.formats.size_templates": "164", "help.formats.color": "164",
     "help.formats.toggles": "164", "help.formats.lead": "164",
+    # (165) «в миллиметрах» → «в мм» in the grey lines under the number fields
+    "settings.margin.desc": "165", "settings.dxf_line.desc": "165", "export.dxf.line.desc": "165",
+    "export.svg.line.desc": "165",
 }
 # rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
 # (127–131): see below
