@@ -84,8 +84,10 @@ def test_box_margin_changes_signature_size():
     assert g05.content_h_mm == pytest.approx(4.0) and g15.content_h_mm == pytest.approx(2.0)
 
 
-def test_default_margin_is_half_mm():
-    assert ex.DEFAULT_MARGIN_MM == 0.5
+def test_default_margin_is_0_1_mm():
+    assert ex.DEFAULT_MARGIN_MM == 0.1          # remark 154 (was 0.5)
+    g = ex.compute_geometry(1000, 400, 300, ex.SizeChoice.box(15, 5), ex.DEFAULT_MARGIN_MM)
+    assert g.content_w_mm <= 14.8 + 1e-9 and g.content_h_mm <= 4.8 + 1e-9
 
 
 def test_margin_fits():
@@ -113,7 +115,8 @@ def test_no_dpi_falls_back_to_300():
 def test_box_too_small_and_validation():
     with pytest.raises(ValueError):
         ex.compute_geometry(10, 10, 300, ex.SizeChoice.box(1, 5), 0.5)
-    assert not ex.valid_box_size(1.0, 5)
+    assert not ex.valid_box_size(1.0, 5, 0.5)
+    assert not ex.valid_box_size(0.2, 5) and ex.valid_box_size(0.3, 5)     # remark 154: default 0.1
     assert not ex.valid_box_size(None, 5)
     assert ex.valid_box_size(20, 8)
 

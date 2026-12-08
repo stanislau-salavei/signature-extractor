@@ -8,8 +8,8 @@ Sizing rules (stage_3.md):
   the photo DPI there (remark 36: never upscaled beyond the photo's pixels).
 * «15 × 5 мм», custom size and saved templates — the file is exactly the box;
   the signature is scaled proportionally into the box minus «Поле рамки» on
-  each side (default 0.5 mm: 15 × 5 → at most 14 × 4 mm).  Remark 7
-  (2026-11-17): the margin field applies in every mode, not a fixed 0.5 mm.
+  each side (default 0.1 mm since remark 154: 15 × 5 → at most 14.8 × 4.8 mm).  Remark 7
+  (2026-11-17): the margin field applies in every mode, not a fixed margin.
 * SVG — filled outline traced at the 50 % threshold, no artificial thickening
   (remark 8).  DXF — one centreline polyline per stroke with a chosen line
   thickness, default 0.18 mm (remark 9, see core/centerline.py).
@@ -44,7 +44,9 @@ log = logging.getLogger(__name__)
 
 MM_PER_INCH = 25.4
 FALLBACK_DPI = 300.0
-DEFAULT_MARGIN_MM = 0.5          # «Поле рамки» default, all size modes
+DEFAULT_MARGIN_MM = 0.1          # «Поле рамки» default, all size modes (remark 154: 0.5 → 0.1)
+MAX_MARGIN_MM = 20.0             # the largest «Поле рамки» the export page and Settings accept
+MARGIN_STEP_MM = 0.1             # remark 155: one ▲/▼ step
 MIN_STROKE_MM = 0.0              # SVG/DXF: no thickening of thin strokes (remark 8)
 DEFAULT_DXF_LINE_MM = 0.18       # DXF centreline thickness (remark 9)
 SVG_MODES = ("original", "stroke")     # remark 22: «Как в оригинале» | «Заданная толщина»

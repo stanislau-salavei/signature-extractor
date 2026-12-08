@@ -68,7 +68,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "language": "system",         # system | ru | en
     "default_formats": ["PNG", "DXF"],
     "default_size": "15x5",
-    "crop_margin_mm": 0.5,        # «Поле рамки», every size mode (remark 7)
+    "crop_margin_mm": 0.1,        # «Поле рамки», every size mode (remark 7; remark 154: 0.5 → 0.1)
     "dxf_line_mm": 0.18,          # DXF centreline thickness (remark 9)
     "svg_mode": "original",       # SVG thickness: original (filled outline) | stroke (remark 22)
     "svg_line_mm": 0.18,          # SVG «Заданная толщина», separate from DXF
@@ -83,10 +83,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "custom_colors": [],
     "window": None,               # remark 92: {"w", "h", "maximized"} — normal client size in logical px
     "last_export": {},            # formats, size, custom_w/h, png_dpi, color, svg_mode — kept after «Готово»
-    "settings_version": 4,
+    "settings_version": 5,
 }
-SETTINGS_VERSION = 4               # v4 (remark 126): the saved default colour «Синий» becomes «Яркий синий» once
+SETTINGS_VERSION = 5               # v5 (remark 154): the saved old default margin 0.5 mm becomes 0.1 once
+# v4 (remark 126): the saved default colour «Синий» becomes «Яркий синий» once
 OLD_MARGIN_DEFAULT = 2.0          # v1 default; v2 makes 0.5 mm the default in every mode
+OLD_MARGIN_DEFAULT_V4 = 0.5       # v2…v4 default; v5 (remark 154) makes 0.1 mm the default
 PNG_DPI_VALUES = (300, 600, 1200)
 
 # An export default changed in Settings resets the remembered last-export value (stage 3 decision).
@@ -282,6 +284,8 @@ class SettingsManager:
                     self._migrate_png_dpi(parsed)
                 if ver < 4:
                     self._migrate_default_color(parsed)
+                if ver < 5:
+                    self._migrate_margin(parsed)
                 self.data["settings_version"] = SETTINGS_VERSION
                 self._safe_save()
             elif dropped:
@@ -318,6 +322,13 @@ class SettingsManager:
             last = dict(last)
             last["png_dpi"] = 300
             self.data["last_export"] = last
+
+    def _migrate_margin(self, parsed: Dict[str, Any]) -> None:
+        """Remark 154 (once, v4 → v5): «Поле рамки» 0.5 mm — the old default every earlier version saved —
+        becomes the new default 0.1.  Any other value is the user's choice and stays; settings_version 5 is
+        saved at once (the whole file, remark 144), so a user who sets 0.5 again later keeps it."""
+        if parsed.get("crop_margin_mm") == OLD_MARGIN_DEFAULT_V4:
+            self.data["crop_margin_mm"] = DEFAULT_SETTINGS["crop_margin_mm"]
 
     def _migrate_default_color(self, parsed: Dict[str, Any]) -> None:
         """Remark 126 (once, v3 → v4): the default colour «Синий» ("blue", the old default every earlier version

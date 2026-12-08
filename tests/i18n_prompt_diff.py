@@ -25,6 +25,7 @@ CHANGED = {
     "help.process.frame4": "78", "help.start.settings_text": "78", "help.prep.paper_text": "78",
     "help.batch.all_text": "78, 123", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
     "dialog.apply_all.body": "85", "issue.body": "88", "help.start.how2": "123", "help.process.frame3": "123",
+    "help.formats.size_15x5": "154",          # the default «Поле рамки» is 0,1 mm
 }
 # rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
 # (127–131): see below

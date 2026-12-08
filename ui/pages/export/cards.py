@@ -102,8 +102,8 @@ class SizeCard(Card):
         # remark 15: «Поле рамки» lives here (it applies to every size mode and format)
         self.chev = IconButton(self, "chev_down16", 16, bg="card", command=page.toggle_size, hover_token="card_hover")
         self.chev.focusable = False          # remark 134: the card header is the stop
-        self.margin = TextBox(self, app, "0,5", width=0, fit=NUM_FIT, bg="card", allow=_num_allowed,
-                              on_apply=page.apply_margin)
+        self.margin = TextBox(self, app, ex.format_plain_number(ex.DEFAULT_MARGIN_MM, app.i18n.lang), width=0,
+                              fit=NUM_FIT, bg="card", allow=_num_allowed, on_apply=page.apply_margin)   # remark 154
         self.bind("<ButtonRelease-1>", lambda e: page.toggle_size() if e.y < S(58) else None)
         self.mode = "none"   # none | custom | nodpi | template
         self._mt = 0.0       # top of the margin row

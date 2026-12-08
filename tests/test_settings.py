@@ -50,7 +50,7 @@ def test_unlinked_setting_keeps_last_export(settings_mod):
 
 def test_new_defaults(settings_mod):
     s = settings_mod.SettingsManager([])
-    assert s.get("crop_margin_mm") == 0.5
+    assert s.get("crop_margin_mm") == 0.1          # remark 154
     assert s.get("dxf_line_mm") == 0.18
 
 
@@ -60,7 +60,7 @@ def test_old_margin_default_migrates(settings_mod, tmp_path):
     d.mkdir(exist_ok=True)
     (d / "settings.json").write_text(json.dumps({"crop_margin_mm": 2.0, "theme": "dark"}), encoding="utf-8")
     s = settings_mod.SettingsManager([])
-    assert s.get("crop_margin_mm") == 0.5 and s.get("theme") == "dark"
+    assert s.get("crop_margin_mm") == 0.1 and s.get("theme") == "dark"      # v1 2.0 → 0.1 (remark 154)
     assert json.loads((d / "settings.json").read_text(encoding="utf-8"))["settings_version"] == settings_mod.SETTINGS_VERSION
     s.set("crop_margin_mm", 2.0)          # a deliberate 2 mm after the migration is kept
     assert settings_mod.SettingsManager([]).get("crop_margin_mm") == 2.0
@@ -82,7 +82,7 @@ def test_default_colour_is_bright_blue():
     assert dict(ex.BUILTIN_COLORS)["bright_blue"] == "#1D3FBF"
     assert dict(ex.BUILTIN_COLORS)["blue"] == "#1B2A8A"             # «Синий» stays a built-in colour
     assert CS.DEFAULT_SETTINGS["default_color"] == ex.DEFAULT_COLOR_KEY
-    assert CS.SETTINGS_VERSION == CS.DEFAULT_SETTINGS["settings_version"] == 4
+    assert CS.SETTINGS_VERSION == CS.DEFAULT_SETTINGS["settings_version"] == 5     # remark 154: v5
 
 
 def test_unknown_and_deleted_colours_fall_back_to_bright_blue():
@@ -115,7 +115,7 @@ def test_new_user_gets_bright_blue(appdata):
     s = CS.SettingsManager([])
     assert s.first_run and s.get("default_color") == "bright_blue"
     saved = json.loads((appdata / "Signature Extractor" / "settings.json").read_text(encoding="utf-8"))
-    assert saved["default_color"] == "bright_blue" and saved["settings_version"] == 4
+    assert saved["default_color"] == "bright_blue" and saved["settings_version"] == CS.SETTINGS_VERSION
 
 
 @pytest.mark.parametrize("ver", [None, 1, 2, 3])
@@ -130,7 +130,7 @@ def test_saved_blue_default_is_migrated_once(appdata, ver):
     assert s.get("last_export") == {"color": "bright_blue", "formats": ["PNG"]}    # screen 3 follows
     assert s.get("custom_colors") == custom                                       # own colours untouched
     saved = json.loads(f.read_text(encoding="utf-8"))
-    assert saved["settings_version"] == 4 and saved["default_color"] == "bright_blue"
+    assert saved["settings_version"] == CS.SETTINGS_VERSION and saved["default_color"] == "bright_blue"
     # the user picks «Синий» again: it stays after the next start
     s.set_export_default("default_color", "blue")
     assert CS.SettingsManager([]).get("default_color") == "blue"
@@ -160,7 +160,7 @@ def test_reset_and_deleting_own_default_colour(appdata):
     assert s.get("default_color") == "bright_blue" and "color" not in s.get("last_export")
     s.set_export_default("default_color", "black")
     s.reset_to_defaults()
-    assert s.get("default_color") == "bright_blue" and s.get("settings_version") == 4
+    assert s.get("default_color") == "bright_blue" and s.get("settings_version") == CS.SETTINGS_VERSION
 
 
 def test_r78_old_settings_file_with_ai_keys_loads(tmp_path, monkeypatch):
@@ -269,7 +269,7 @@ def test_png_dpi_migration_v2(settings_mod, tmp_path, saved, expected):
     s = settings_mod.SettingsManager([])
     assert s.get("png_resolution") == expected
     assert s.get("last_export") == {"png_dpi": 300, "formats": ["PNG"]}
-    assert json.loads(f.read_text(encoding="utf-8"))["settings_version"] == 4     # remark 126: v4
+    assert json.loads(f.read_text(encoding="utf-8"))["settings_version"] == CS.SETTINGS_VERSION     # remark 126: v4, 154: v5
 
 
 @pytest.mark.parametrize("ver", [None, 1, 2])
@@ -340,3 +340,43 @@ def test_reset_keeps_own_sizes_and_colours(settings_mod):
     assert s.get("if_exists") == "ask" and s.get("crop_margin_mm") == d["crop_margin_mm"]
     s2 = settings_mod.SettingsManager([])                 # saved to disk
     assert s2.get("custom_sizes") == sizes and s2.get("if_exists") == "ask"
+
+
+# ------------------------------------------------------------------ 154: «Поле рамки» 0.5 → 0.1 once
+@pytest.mark.parametrize("ver,saved,expected", [
+    (4, 0.5, 0.1),          # the old default (every earlier version saved it) → the new default
+    (4, 1.0, 1.0),          # the user's choice stays
+    (4, 0.0, 0.0),
+    (3, 0.5, 0.1),
+    (None, 2.0, 0.1),       # v1 file with its 2.0 default ends at the new default too
+    (1, 2.0, 0.1),
+    (1, 0.5, 0.1),
+    (5, 0.5, 0.5),          # already v5: a deliberate 0.5 stays
+])
+def test_r154_margin_migration(appdata, ver, saved, expected):
+    data = {"crop_margin_mm": saved, "theme": "dark"}
+    if ver is not None:
+        data["settings_version"] = ver
+    f = _write(appdata, data)
+    s = CS.SettingsManager([])
+    assert s.get("crop_margin_mm") == expected and s.get("theme") == "dark"
+    disk = json.loads(f.read_text(encoding="utf-8"))
+    assert disk["crop_margin_mm"] == expected and disk["settings_version"] == 5
+
+
+def test_r154_migration_runs_once_and_merge_keeps_it(appdata):
+    f = _write(appdata, {"crop_margin_mm": 0.5, "settings_version": 4})
+    a = CS.SettingsManager([])
+    assert a.get("crop_margin_mm") == 0.1
+    b = CS.SettingsManager([])                     # a second window starts after the migration
+    a.set("theme", "dark")                         # remark 144: saving other keys doesn't bring 0.5 back
+    b.set("png_resolution", 300)
+    disk = json.loads(f.read_text(encoding="utf-8"))
+    assert disk["crop_margin_mm"] == 0.1 and disk["theme"] == "dark" and disk["png_resolution"] == 300
+    a.set("crop_margin_mm", 0.5)                   # the user sets 0.5 again: kept after the next start
+    assert CS.SettingsManager([]).get("crop_margin_mm") == 0.5
+
+
+def test_r154_default_margin_constants():
+    assert ex.DEFAULT_MARGIN_MM == CS.DEFAULT_SETTINGS["crop_margin_mm"] == 0.1
+    assert CS.OLD_MARGIN_DEFAULT_V4 == 0.5 and CS.OLD_MARGIN_DEFAULT == 2.0
