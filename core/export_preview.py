@@ -34,6 +34,7 @@ class ExportPreviewModel:
         self.png: Optional[tuple] = None        # (key, image, kb, png bytes, geometry)
         self.trace: Optional[tuple] = None      # (geom key, outline or None, centreline or None)
         self._kb: Dict[tuple, float] = {}
+        self.cl_cache: Dict[tuple, list] = {}   # remark 160: centreline pixel paths per bitmap size (worker only)
         self._gen = 0                           # bumps with every new trace (badge size cache key)
 
     # ------------------------------------------------------------------ PNG
@@ -64,6 +65,11 @@ class ExportPreviewModel:
     def set_png(self, res: tuple) -> None:
         self.png = res
 
+    def png_of_source(self, source) -> bool:
+        """Remark 160: a preview PNG of this photo exists (maybe for another geometry / colour) — drawn
+        scaled into the new frame until the exact one is ready, instead of an empty grid."""
+        return bool(self.png and self.png[0][0] is not None and self.png[0][0][0] == id(source))
+
     def png_bytes_for(self, source, geom, rgb, dpi) -> Optional[bytes]:
         """B10: the preview PNG file when it was made for exactly this source, geometry, colour and DPI."""
         if self.png_ready(self.png_key(source, geom, rgb, dpi)) and self.png[4] == geom:
@@ -92,10 +98,11 @@ class ExportPreviewModel:
         gkey = geom_key(source, geom)
         need_o, need_c = needed_traces(formats, svg_mode)
         have = self.trace if self.trace and self.trace[0] == gkey else (gkey, None, None)
+        cache = self.cl_cache
 
         def trace():
             outline = have[1] if have[1] is not None or not need_o else ex.trace_outline(source, geom)
-            cl = have[2] if have[2] is not None or not need_c else ex.trace_centerline(source, geom)
+            cl = have[2] if have[2] is not None or not need_c else ex.trace_centerline(source, geom, cache)
             sizes = [(p, _vector_kb(outline, cl, *p)) for p in kb_params]
             return (gkey, outline, cl), sizes
         return trace

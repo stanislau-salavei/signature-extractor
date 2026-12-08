@@ -120,7 +120,10 @@ class _PreviewBox(Box):
             tab = p.tab if p.tab in p.selected_formats() else None
             kd = Scale.factor
             # remark 100 (audit B2): the drawing of the chosen format in separate methods
-            if not self._draw_vector(img, geom, tab, fx, fy, k, rgb) and tab == "PNG" and p.png_ready(geom):
+            # remark 160: while the PNG for a new geometry (margin, size …) is made, the previous one of the same
+            # photo is drawn scaled into the new frame; the exact one replaces it when ready
+            if not self._draw_vector(img, geom, tab, fx, fy, k, rgb) and tab == "PNG" and (
+                    p.png_ready(geom) or p.model.png_of_source(p.source)):
                 self._draw_png(img, fx, fy, fw, fh)
             acc_c = gfx.rgba(Theme.c("accent"))
             d = ImageDraw.Draw(img)

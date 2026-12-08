@@ -47,6 +47,7 @@ FALLBACK_DPI = 300.0
 DEFAULT_MARGIN_MM = 0.1          # «Поле рамки» default, all size modes (remark 154: 0.5 → 0.1)
 MAX_MARGIN_MM = 20.0             # the largest «Поле рамки» the export page and Settings accept
 MARGIN_STEP_MM = 0.1             # remark 155: one ▲/▼ step
+CENTERLINE_CACHE_MAX = 4         # remark 160: pixel traces kept per photo (bitmap sizes)
 LINE_STEP_MM = 0.01              # remark 156: one ▲/▼ step of «Толщина DXF» / «Толщина SVG»
 SIZE_STEP_MM = 1.0               # remarks 157, 158: one ▲/▼ step of a width / height
 MIN_STROKE_MM = 0.0              # SVG/DXF: no thickening of thin strokes (remark 8)
@@ -587,23 +588,49 @@ class Centerline:
     file_h_mm: float = 0.0
 
 
-def trace_centerline(source: ExportSource, geom: Geometry) -> Centerline:
-    """Skeleton of the 50 % mask at trace resolution, lightly blurred first so the edge
-    noise does not grow spurs; then mapped to millimetres."""
-
+def centerline_bitmap_size(source: ExportSource, geom: Geometry) -> Tuple[int, int]:
+    """Size (px) of the bitmap the centreline is traced on.  Remark 160: the traced pixels depend only on the
+    photo mask and this size — the margin and the box move / scale the result in millimetres, and while the
+    photo resolution sets the trace resolution (remark 40) this size stays the photo's own."""
     ppm = _trace_resolution(source, geom)
-    tw = max(1, int(round(geom.content_w_mm * ppm)))
-    th = max(1, int(round(geom.content_h_mm * ppm)))
+    return max(1, int(round(geom.content_w_mm * ppm))), max(1, int(round(geom.content_h_mm * ppm)))
+
+
+def centerline_pixel_paths(source: ExportSource, tw: int, th: int) -> list:
+    """The expensive part of :func:`trace_centerline`: the mask resized to ``tw`` × ``th``, lightly blurred
+    first so the edge noise does not grow spurs, the 50 % threshold, the skeleton → paths in pixels."""
     alpha = np.asarray(Image.fromarray(source.mask.astype(np.uint8) * 255, "L").resize((tw, th), Image.Resampling.LANCZOS))
     if cv2 is not None:
         alpha = cv2.GaussianBlur(alpha, (0, 0), 0.8)
     bm = alpha >= int(round(255 * TRACE_THRESHOLD))
+    return centerline_paths(bm)
+
+
+def map_centerline(px_paths: list, tw: int, th: int, geom: Geometry) -> Centerline:
+    """Pixel paths of a ``tw`` × ``th`` trace bitmap → millimetres of ``geom`` (the same arithmetic as before
+    remark 160, so the numbers are identical to tracing again)."""
     ppm_x, ppm_y = tw / geom.content_w_mm, th / geom.content_h_mm
     ox, oy = geom.offset_mm
     paths = []
-    for pts, closed in centerline_paths(bm):
+    for pts, closed in px_paths:
         paths.append(([(ox + x / ppm_x, oy + y / ppm_y) for x, y in pts], closed))
     return Centerline(paths, geom.file_w_mm, geom.file_h_mm)
+
+
+def trace_centerline(source: ExportSource, geom: Geometry, cache: Optional[dict] = None) -> Centerline:
+    """Skeleton of the 50 % mask at trace resolution, mapped to millimetres.  Remark 160: ``cache`` (a dict
+    owned by the caller for one photo) keeps the pixel paths per bitmap size, so a new «Поле рамки» or size
+    only maps them again instead of tracing the photo once more."""
+    tw, th = centerline_bitmap_size(source, geom)
+    key = (id(source), tw, th)
+    px = cache.get(key) if cache is not None else None
+    if px is None:
+        px = centerline_pixel_paths(source, tw, th)
+        if cache is not None:
+            if len(cache) >= CENTERLINE_CACHE_MAX:
+                cache.pop(next(iter(cache)))
+            cache[key] = px
+    return map_centerline(px, tw, th, geom)
 
 
 def resolve_dxf_line(last_export, default) -> float:
