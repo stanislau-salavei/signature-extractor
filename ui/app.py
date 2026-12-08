@@ -281,12 +281,22 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
         self.header.stepper.set_state(labels, active, done, enabled)
         self.header.layout(self.width())
 
+    def open_dialog(self):
+        """Remark 168: the dialog on top of the window (its buttons and fields are the Tab stops), or None."""
+        cur = Popup.current
+        return cur if isinstance(cur, ContentDialog) and not cur.closed else None
+
     def focus_scope(self):
-        """Remark 134: what the window shows — a change means a new screen (no focus, no ring)."""
-        return (self.page, self.settings_open, self.help_open)
+        """Remark 134: what the window shows — a change means a new screen (no focus, no ring);
+        remark 168: an open dialog is a scope of its own."""
+        return (self.page, self.settings_open, self.help_open, self.open_dialog())
 
     def focus_areas(self) -> list:
-        """Remark 134: Tab order by areas — the header, then the areas of the screen, then the rest of it."""
+        """Remark 134: Tab order by areas — the header, then the areas of the screen, then the rest of it.
+        Remark 168: in a dialog its widgets are one area (a list) in visual order."""
+        dlg = self.open_dialog()
+        if dlg is not None:
+            return [dlg.focus_widgets()]
         if self.settings_open and self.settings_page:
             return [self.settings_page]
         if self.help_open and self.help_page:

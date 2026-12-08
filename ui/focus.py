@@ -179,6 +179,7 @@ class FocusManager:
         self._scope = None
         self._strips: List[tk.Canvas] = []
         self._photos = {}
+        self._saved = None              # remark 168: the page focus while a dialog is open
         FocusRingHook.manager = self
         FocusRingHook.widget = None
 
@@ -186,10 +187,13 @@ class FocusManager:
     def stops(self) -> List[Stop]:
         seen, out = set(), []
         for area in self.app.focus_areas():
-            if area is None or not _usable(area):
+            # remark 168: a list = several widgets (a dialog's) read as one area
+            members = [a for a in (area if isinstance(area, (list, tuple)) else [area])
+                       if a is not None and _usable(a)]
+            if not members:
                 continue
             items = []
-            for w in _walk(area):
+            for w in (x for m in members for x in _walk(m)):
                 if w in seen:
                     continue
                 seen.add(w)
@@ -209,6 +213,47 @@ class FocusManager:
             out += reading_order(items)
         return out
 
+    def _typing_in(self, stops: List[Stop]) -> Optional[int]:
+        """Index of the text-field stop whose entry has the keyboard focus (e.g. a dialog's first field)."""
+        try:
+            f = self.app.root.focus_get()
+        except (tk.TclError, KeyError):
+            log.debug("focus_get failed", exc_info=True)
+            return None
+        if f is None:
+            return None
+        for i, (w, _p) in enumerate(stops):
+            if getattr(w, "entry", None) is f:
+                return i
+        return None
+
+    # ------------------------------------------------------------------ dialogs (remark 168)
+    def enter_dialog(self) -> None:
+        """A dialog opened: keep the page focus aside (no ring under the dialog); its own stops start fresh."""
+        if self._saved is None:
+            self._saved = (self.current, self.visible, self._scope)
+        self.current, self.visible, self._scope = None, False, None
+        self._clear()
+
+    def drop(self, widgets) -> None:
+        """The focused widget is about to be destroyed (a dialog redraws its widgets): no focus, no ring."""
+        if self.current is not None and any(self.current[0] is w or str(self.current[0]).startswith(str(w) + ".")
+                                            for w in widgets):
+            self.current, self.visible = None, False
+            self._clear()
+
+    def leave_dialog(self) -> None:
+        """The dialog closed: its ring goes; the page gets its focus (and ring) back when it is still there."""
+        saved, self._saved = self._saved, None
+        self.current, self.visible, self._scope = None, False, None
+        self._clear()
+        if saved is None:
+            return
+        cur, visible, scope = saved
+        if cur is not None and scope == self.app.focus_scope() and _usable(cur[0]):
+            self.current, self.visible, self._scope = cur, visible, scope
+            self.paint()
+
     def _index(self, stops: List[Stop], st: Optional[Stop]) -> Optional[int]:
         if st is None:
             return None
@@ -225,6 +270,8 @@ class FocusManager:
             return None
         cur = self.current if self._scope == self.app.focus_scope() else None
         i = self._index(stops, cur)
+        if i is None:
+            i = self._typing_in(stops)      # remark 168: Tab from the field that has the caret goes on from it
         if i is None:
             i = 0 if d > 0 else len(stops) - 1
         else:
@@ -259,8 +306,10 @@ class FocusManager:
     # ------------------------------------------------------------------ keys
     def _keyboard_target(self, e=None) -> Optional[Stop]:
         from ui.widgets.overlay import Popup          # overlay imports the widgets; keep this module light
-        if not self.visible or self.current is None or Popup.current is not None:
+        if not self.visible or self.current is None:
             return None
+        if Popup.current is not None and Popup.current is not self.app.open_dialog():
+            return None                               # a menu or a list: its own keys (remark 168: not a dialog)
         w, part = self.current
         if not _usable(w) or not w.focus_ring:        # text fields keep their own keys
             return None

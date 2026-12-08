@@ -74,8 +74,12 @@ class KeysMixin:
     def _tab_key(self, e, d=None):
         if d is None:
             d = -1 if int(getattr(e, "state", 0) or 0) & SHIFT else 1
+        if Popup.current is not None and Popup.current is self.open_dialog():
+            # remark 168: a dialog — Tab / Shift+Tab over its fields and buttons in visual order, with the ring
+            self.kbd_focus.move(d)
+            return "break"
         if Popup.current is not None:
-            # dialogs: Tk's own traversal between their text fields, as before
+            # menus and lists: Tk's own traversal (they have no Tab stops)
             try:
                 w = e.widget
                 nxt = w.tk_focusNext() if d > 0 else w.tk_focusPrev()
@@ -91,7 +95,13 @@ class KeysMixin:
         return self.kbd_focus.activate(e)
 
     def _focus_key(self, name, e):
-        return "break" if self.kbd_focus.key(name, e) else None
+        if self.kbd_focus.key(name, e):
+            return "break"
+        dlg = self.open_dialog()
+        if dlg is not None and name in ("up", "down") and self.kbd_focus._keyboard_target(e) is not None:
+            dlg.key(-1 if name == "up" else 1)      # remark 168: ↑/↓ still scroll a dialog from its button
+            return "break"
+        return None
 
     def _arrow_key(self, d, e=None):
         if self.kbd_focus.key("right" if d > 0 else "left", e):     # remark 134: a focused group / slider

@@ -10,7 +10,7 @@ from PIL import Image, ImageTk
 
 from ui import gfx
 from ui.theme import S, Theme, elide, text_width
-from ui.widgets.base import Box, Tooltip
+from ui.widgets.base import Box, FocusRingHook, Tooltip
 from ui.widgets.controls import Button, CheckRow, TextBox
 from ui.widgets.overlay import DIALOG_SHADOW, Popup, _paste_clip, grab_window
 
@@ -104,6 +104,9 @@ class ContentDialog(Popup):
         ``rows`` = [(name, right text)] list box under the text (47)."""
         Tooltip.cancel(None)
         super().__init__(app, on_close)
+        km = FocusRingHook.manager
+        if km is not None:
+            km.enter_dialog()           # remark 168: the dialog's buttons and fields are the Tab stops
         self.title = title
         # stage 5 (51): a long title («Удалить размер «…»?») wraps; lines 26 apart
         self.title_lines = ["".join(t for t, _ in ln).rstrip() for ln in
@@ -158,6 +161,9 @@ class ContentDialog(Popup):
         line = Image.new("RGBA", (S(x + w - 1) - S(x + 1), max(1, S(1))), gfx.rgba(Theme.c("divider_bg")))
         _paste_clip(img, line, S(x + 1), S(y + 1 + body_h))
         self._imgs = [ImageTk.PhotoImage(img)]
+        km = FocusRingHook.manager
+        if km is not None and self.widgets:
+            km.drop(self.widgets)       # remark 168: the widgets are made anew (resize): no ring left behind
         self.cv.delete("all")
         self.cv.create_image(0, 0, image=self._imgs[0], anchor="nw")
         for wd in self.widgets:
@@ -213,6 +219,16 @@ class ContentDialog(Popup):
         self.cv.place(x=0, y=0, relwidth=1, relheight=1)
         self.cv.tk.call("raise", self.cv._w)
         self.render()
+
+    def focus_widgets(self) -> list:
+        """Remark 168: what Tab goes over — the dialog's widgets (fields, check box, links, buttons)."""
+        extra = [a for a in (getattr(self, "area", None),) if a is not None]
+        return list(self.widgets) + extra
+
+    def after_close(self):
+        km = FocusRingHook.manager
+        if km is not None:
+            km.leave_dialog()
 
     def escape(self):
         if self.esc_index is not None:

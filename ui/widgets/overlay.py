@@ -130,6 +130,7 @@ class Popup:
             self.cv.destroy()
         except tk.TclError:
             log.debug("Popup.close: tk.TclError caught", exc_info=True)   # remark 81
+        self.after_close()
         if self.on_close:
             self.on_close()
 
@@ -162,6 +163,7 @@ class Popup:
         self.wheel(d)
 
     # to override
+    def after_close(self): pass     # remark 168: closed, before ``on_close`` (which may open the next popup)
     def press(self, x, y): pass
     def release(self, x, y): pass
     def motion(self, x, y): pass

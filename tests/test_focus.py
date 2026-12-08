@@ -238,7 +238,9 @@ def test_text_field_is_a_stop_without_a_ring(app):
     w.apply()                                                        # the setting as before
 
 
-def test_tab_in_a_dialog_does_not_move_the_page_focus(app):
+def test_tab_in_a_dialog_moves_over_its_buttons_and_the_page_focus_comes_back(app):
+    """Remark 168 (was: Tab in a dialog left the page focus alone): the dialog's buttons are the stops;
+    the page focus and ring are put aside and come back when the dialog closes."""
     _process(app)
     _tab(app, 3)
     st = app.kbd_focus.current
@@ -246,10 +248,24 @@ def test_tab_in_a_dialog_does_not_move_the_page_focus(app):
     pump(app, 100)
     dlg = current_dialog()
     assert dlg is not None
+    assert app.kbd_focus.current is None and not app.kbd_focus._strips       # no page ring under the dialog
     dlg.cv.focus_force()
     pump(app, 40)
     _key(app, "<Tab>", dlg.cv)
-    assert app.kbd_focus.current is st
+    w = app.kbd_focus.current[0]
+    assert w in dlg.widgets and type(w).__name__ == "Button"
+    _key(app, "<Escape>", w)
+    assert pump(app, until=lambda: current_dialog() is None, timeout=5)
+    assert app.kbd_focus.current is st and app.kbd_focus.visible and FocusRingHook.widget is st[0]
+
+
+def test_dialog_enter_without_a_focused_button_is_the_default_button(app):
+    _process(app)
+    app.on_step_click(0)
+    pump(app, 100)
+    dlg = current_dialog()
+    dlg.cv.focus_force()
+    pump(app, 40)
     _key(app, "<Return>", dlg.cv)                                    # the dialog's own Enter …
     assert pump(app, until=lambda: current_dialog() is None, timeout=5)
 
