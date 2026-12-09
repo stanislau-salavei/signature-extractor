@@ -295,7 +295,7 @@ def test_ui_smoke_report(tmp_path, env_restore, monkeypatch):
             break
         time.sleep(0.01)
     data = json.loads(rep.read_text(encoding="utf-8"))
-    assert data["ok"] and data["version"] == "1.0.2" and data["heic"] == [64, 48] and data["frozen"] is False
+    assert data["ok"] and data["version"] == "1.0.3" and data["heic"] == [64, 48] and data["frozen"] is False
     assert _saved(tmp_path) is None                    # the smoke run does not remember a window size
 
 
