@@ -47,6 +47,9 @@ FALLBACK_DPI = 300.0
 DEFAULT_MARGIN_MM = 0.1          # «Поле рамки» default, all size modes (remark 154: 0.5 → 0.1)
 MAX_MARGIN_MM = 20.0             # the largest «Поле рамки» the export page and Settings accept
 MARGIN_STEP_MM = 0.1             # remark 155: one ▲/▼ step
+CENTERLINE_MIN_STROKE_PX = 4.0   # remark 169: thinner strokes are traced on an enlarged bitmap
+CENTERLINE_MAX_UPSCALE = 4
+CENTERLINE_MAX_SIDE = 6000       # remark 169: longest side of that enlarged bitmap
 CENTERLINE_CACHE_MAX = 4         # remark 160: pixel traces kept per photo (bitmap sizes)
 LINE_STEP_MM = 0.01              # remark 156: one ▲/▼ step of «Толщина DXF» / «Толщина SVG»
 SIZE_STEP_MM = 1.0               # remarks 157, 158: one ▲/▼ step of a width / height
@@ -596,14 +599,47 @@ def centerline_bitmap_size(source: ExportSource, geom: Geometry) -> Tuple[int, i
     return max(1, int(round(geom.content_w_mm * ppm))), max(1, int(round(geom.content_h_mm * ppm)))
 
 
+def stroke_width_px(mask: np.ndarray) -> float:
+    """Remark 169: typical stroke width of ``mask`` in its own pixels — twice the median distance to the
+    background along the stroke ridges (local maxima of the distance transform).  0 for an empty mask."""
+    if cv2 is None or not mask.any():
+        return 0.0
+    m = np.pad(mask.astype(np.uint8), 1)
+    dist = cv2.distanceTransform(m, cv2.DIST_L2, 3)
+    ridge = (m > 0) & (dist >= cv2.dilate(dist, np.ones((3, 3), np.uint8)))
+    return 2.0 * float(np.median(dist[ridge])) if ridge.any() else 0.0
+
+
+def centerline_upscale(source: ExportSource, tw: int, th: int) -> int:
+    """Remark 169: integer factor (1…4) the ``tw`` × ``th`` trace bitmap is enlarged by before the blur and
+    the threshold, so strokes are at least :data:`CENTERLINE_MIN_STROKE_PX` wide there.  A signature exported
+    by this app and opened again has ~2 px strokes; at 15 × 5 the trace stays at source resolution and the
+    0.8 px blur pushed them under 50 % (47 dots, 2.1 mm of line instead of ~37 mm).  Normal photos have
+    wider strokes → 1, the trace is unchanged."""
+    sw, _ = source.size_px
+    w = stroke_width_px(source.mask) * tw / max(sw, 1)
+    if w <= 0 or w >= CENTERLINE_MIN_STROKE_PX:
+        return 1
+    f = min(CENTERLINE_MAX_UPSCALE, int(math.ceil(CENTERLINE_MIN_STROKE_PX / w)))
+    f = min(f, max(1, CENTERLINE_MAX_SIDE // max(tw, th, 1)))
+    return max(1, f)
+
+
 def centerline_pixel_paths(source: ExportSource, tw: int, th: int) -> list:
     """The expensive part of :func:`trace_centerline`: the mask resized to ``tw`` × ``th``, lightly blurred
-    first so the edge noise does not grow spurs, the 50 % threshold, the skeleton → paths in pixels."""
-    alpha = np.asarray(Image.fromarray(source.mask.astype(np.uint8) * 255, "L").resize((tw, th), Image.Resampling.LANCZOS))
+    first so the edge noise does not grow spurs, the 50 % threshold, the skeleton → paths in pixels.
+    Remark 169: thin strokes are traced on a bitmap :func:`centerline_upscale` times larger; the paths come
+    back in pixels of ``tw`` × ``th``."""
+    f = centerline_upscale(source, tw, th)
+    alpha = np.asarray(Image.fromarray(source.mask.astype(np.uint8) * 255, "L").resize((tw * f, th * f), Image.Resampling.LANCZOS))
     if cv2 is not None:
         alpha = cv2.GaussianBlur(alpha, (0, 0), 0.8)
     bm = alpha >= int(round(255 * TRACE_THRESHOLD))
-    return centerline_paths(bm)
+    paths = centerline_paths(bm)
+    if f == 1:
+        return paths
+    # pixel centres: (i + 0.5) / f − 0.5 in the ``tw`` × ``th`` grid
+    return [([((x + 0.5) / f - 0.5, (y + 0.5) / f - 0.5) for x, y in pts], closed) for pts, closed in paths]
 
 
 def map_centerline(px_paths: list, tw: int, th: int, geom: Geometry) -> Centerline:
