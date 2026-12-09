@@ -47,7 +47,8 @@ FALLBACK_DPI = 300.0
 DEFAULT_MARGIN_MM = 0.1          # «Поле рамки» default, all size modes (remark 154: 0.5 → 0.1)
 MAX_MARGIN_MM = 20.0             # the largest «Поле рамки» the export page and Settings accept
 MARGIN_STEP_MM = 0.1             # remark 155: one ▲/▼ step
-CENTERLINE_MIN_STROKE_PX = 4.0   # remark 169: thinner strokes are traced on an enlarged bitmap
+CENTERLINE_MIN_STROKE_PX = 4.0   # remark 169: thin strokes are traced on a bitmap enlarged to about this width
+CENTERLINE_UPSCALE_BELOW_PX = 3.5   # remark 173: … only strokes thinner than this (≈ 2 px source strokes stay at 1×)
 CENTERLINE_MAX_UPSCALE = 4
 CENTERLINE_MAX_SIDE = 6000       # remark 169: longest side of that enlarged bitmap
 CENTERLINE_CACHE_MAX = 4         # remark 160: pixel traces kept per photo (bitmap sizes)
@@ -615,10 +616,12 @@ def centerline_upscale(source: ExportSource, tw: int, th: int) -> int:
     the threshold, so strokes are at least :data:`CENTERLINE_MIN_STROKE_PX` wide there.  A signature exported
     by this app and opened again has ~2 px strokes; at 15 × 5 the trace stays at source resolution and the
     0.8 px blur pushed them under 50 % (47 dots, 2.1 mm of line instead of ~37 mm).  Normal photos have
-    wider strokes → 1, the trace is unchanged."""
+    wider strokes → 1, the trace is unchanged.  Remark 173: only strokes under
+    :data:`CENTERLINE_UPSCALE_BELOW_PX` (3.5 px) are enlarged — ~3.8 px strokes (2 px source lines) trace
+    whole at 1× (25 instead of 47 pieces, ~4× faster); the factor stays ⌈4 / width⌉."""
     sw, _ = source.size_px
     w = stroke_width_px(source.mask) * tw / max(sw, 1)
-    if w <= 0 or w >= CENTERLINE_MIN_STROKE_PX:
+    if w <= 0 or w >= CENTERLINE_UPSCALE_BELOW_PX:
         return 1
     f = min(CENTERLINE_MAX_UPSCALE, int(math.ceil(CENTERLINE_MIN_STROKE_PX / w)))
     f = min(f, max(1, CENTERLINE_MAX_SIDE // max(tw, th, 1)))

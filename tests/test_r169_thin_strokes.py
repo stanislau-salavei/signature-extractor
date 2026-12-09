@@ -72,3 +72,40 @@ def test_stroke_width_estimate():
     m = np.zeros((50, 50), bool)
     m[25, 5:45] = True
     assert ex.stroke_width_px(m) <= 2.0
+
+
+def _line_source(thickness: int):
+    m8 = np.zeros((300, 600), np.uint8)
+    cv2.line(m8, (20, 150), (580, 90), 1, thickness)
+    return ex.ExportSource(mask=m8 > 0, dpi=300.0, has_dpi=True)
+
+
+def test_r173_upscale_boundary_at_3_5_px():
+    """Remark 173: the trace is enlarged only below 3.5 px; the factor is still ⌈4 / width⌉ (≤ 4)."""
+    assert ex.CENTERLINE_UPSCALE_BELOW_PX == 3.5 and ex.CENTERLINE_MIN_STROKE_PX == 4.0
+    src = _line_source(1)
+    w0 = ex.stroke_width_px(src.mask)             # ~1.9 px at the source size
+    sw, sh = src.size_px
+
+    def factor_at(width):                        # trace bitmap sized so the stroke is ``width`` px there
+        tw = int(round(sw * width / w0))
+        return ex.centerline_upscale(src, tw, max(1, int(round(sh * tw / sw))))
+
+    assert factor_at(3.6) == 1
+    assert factor_at(3.8) == 1                    # was 2 before remark 173
+    assert factor_at(3.4) == 2                    # ⌈4 / 3.4⌉
+    assert factor_at(3.0) == 2
+    assert factor_at(1.9) == 3
+    assert factor_at(0.9) == 4                    # capped at CENTERLINE_MAX_UPSCALE
+
+
+def test_r173_two_px_source_lines_traced_at_1x_and_whole():
+    """A 2 px line (≈ 3.8 px wide by the estimate) is no longer enlarged and still gives one piece."""
+    src = _line_source(2)
+    assert 3.5 <= ex.stroke_width_px(src.mask) < 4.0
+    sw, sh = src.size_px
+    assert ex.centerline_upscale(src, sw, sh) == 1
+    geom = ex.compute_geometry(sw, sh, src.dpi, ex.size_choice_for_key(ex.SIZE_ORIGINAL, []), ex.DEFAULT_MARGIN_MM)
+    cl = ex.trace_centerline(src, geom)
+    assert len(cl.paths) == 1
+    assert _length(cl) > 0.9 * math.hypot(560, 60) * 25.4 / 300
