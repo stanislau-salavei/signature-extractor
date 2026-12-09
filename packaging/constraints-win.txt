@@ -15,7 +15,7 @@ potracer==0.0.4
 ezdxf==1.4.5
 pyparsing==3.3.3
 typing_extensions==4.16.0
-fonttools==4.68.0
+fonttools==4.69.1
 # tests (../requirements-dev.txt)
 pytest==9.2.0
 iniconfig==2.3.1
