@@ -7,6 +7,8 @@ Pure numpy (+ cv2 for the distance transform and Douglas–Peucker); no UI impor
 """
 from __future__ import annotations
 
+import bisect
+import heapq
 import logging
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -229,6 +231,42 @@ def _incidence(paths) -> Dict[int, List[Tuple[int, int]]]:
     return inc
 
 
+
+class _Incidence:
+    """Remark 171: :func:`_incidence` kept up to date in place.  Every node's list stays sorted by
+    (path index, end) — the order ``_incidence`` builds — and a node's first entry is the position at which
+    ``_incidence``'s dict would list it, so «the first node in dict order» is «the node with the smallest
+    first entry».  ``on_change(node)`` is called for every node whose list changed."""
+
+    def __init__(self, paths, on_change=None):
+        self.map: Dict[int, List[Tuple[int, int]]] = _incidence(paths)
+        self.on_change = on_change
+
+    def get(self, n) -> List[Tuple[int, int]]:
+        return self.map.get(n, [])
+
+    def remove_path(self, i: int, pth) -> None:
+        for e in (0, 1):
+            n = pth[e]
+            if n is None:
+                continue
+            lst = self.map[n]
+            lst.remove((i, e))
+            if not lst:
+                del self.map[n]
+            if self.on_change is not None:
+                self.on_change(n)
+
+    def add_path(self, i: int, pth) -> None:
+        for e in (0, 1):
+            n = pth[e]
+            if n is None:
+                continue
+            bisect.insort(self.map.setdefault(n, []), (i, e))
+            if self.on_change is not None:
+                self.on_change(n)
+
+
 # --------------------------------------------------------------------------- stitching
 def stitch_edges(edges, nodes=None, attach_px: float = 0.0):
     """Two walks can meet in the middle of one stroke and both stop there with a ``None`` end:
@@ -389,18 +427,62 @@ def _tangents_agree(p0, t0, p1, t1, min_dot: float = 0.35) -> bool:
     return t0[0] * c[0] + t0[1] * c[1] >= min_dot and t1[0] * c[0] + t1[1] * c[1] >= min_dot
 
 
-def _reattach(paths, node, trim: float, reach: float, c):
+class _PointGrid:
+    """Remark 171: the points of every live path in square cells of ``cell`` px, so the nearest stroke
+    point within ``cell`` px of a junction is found without scanning every path.  Entries are
+    (path index, point index); :meth:`replace` re-indexes a path whose points changed."""
+
+    def __init__(self, paths, cell: float):
+        self.cell = float(cell)
+        self.cells: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+        self.keys: Dict[int, set] = {}
+        for qi, pth in enumerate(paths):
+            if pth is not None:
+                self._add(qi, pth[2])
+
+    def _key(self, y: float, x: float) -> Tuple[int, int]:
+        return math.floor(y / self.cell), math.floor(x / self.cell)
+
+    def _add(self, qi: int, pts) -> None:
+        ks = self.keys.setdefault(qi, set())
+        for k, (y, x) in enumerate(pts):
+            key = self._key(y, x)
+            self.cells.setdefault(key, []).append((qi, k))
+            ks.add(key)
+
+    def replace(self, qi: int, pts) -> None:
+        for key in self.keys.pop(qi, ()):
+            self.cells[key] = [t for t in self.cells[key] if t[0] != qi]
+        self._add(qi, pts)
+
+    def near(self, c) -> List[Tuple[int, int]]:
+        """Entries of the cells around ``c`` — a superset of the points within ``cell`` px of it."""
+        cy, cx = self._key(c[0], c[1])
+        out = []
+        for gy in range(cy - 2, cy + 3):
+            for gx in range(cx - 2, cx + 3):
+                out.extend(self.cells.get((gy, gx), ()))
+        return out
+
+
+def _reattach(paths, node, trim: float, reach: float, c, ends=None, grid: Optional[_PointGrid] = None):
     """Branches still ending at ``node`` (where another stroke now runs smoothly through the
     junction) lose their last ``trim`` px inside the blob and merge into the nearest stroke ``trim``
     px past the junction centre ``c``, on the side that keeps the branch direction — a teardrop
-    loop flows into the stem instead of ending with a stub or a cross-bar."""
-    for pi, pth in enumerate(paths):
-        if pth is None:
+    loop flows into the stem instead of ending with a stub or a cross-bar.
+
+    Remark 171: ``ends`` = the (path, end) pairs that may lie on ``node`` (path order) and ``grid`` = a
+    :class:`_PointGrid` of the paths with cell ``2 × trim``; together they give exactly the result of
+    scanning every path and every point (the same nearest point, ties to the lowest path / point index)."""
+    limit = (2 * trim) ** 2
+    if ends is None:
+        ends = [(pi, e) for pi, pth in enumerate(paths) if pth is not None for e in (0, 1)]
+    for pi, e in ends:
+        pth = paths[pi]
+        if pth is None or pth[e] != node:
             continue
-        for e in (0, 1):
-            if pth[e] != node:
-                continue
-            best_k = None
+        best_k = None
+        if grid is None:
             for qi, other in enumerate(paths):
                 if other is None or qi == pi or len(other[2]) < 3:
                     continue
@@ -408,30 +490,41 @@ def _reattach(paths, node, trim: float, reach: float, c):
                     d2 = (y - c[0]) ** 2 + (x - c[1]) ** 2
                     if best_k is None or d2 < best_k[0]:
                         best_k = (d2, qi, k)
-            if best_k is None or best_k[0] > (2 * trim) ** 2:
-                continue
-            stroke, k = paths[best_k[1]][2], best_k[2]
-            pts = pth[2] if e == 0 else pth[2][::-1]
-            pts = _trim_start(pts, min(trim, _length(pts) / 3.0))
-            d = _outward(pts, reach)
-            t_arr = (-d[0], -d[1])
-            best = None
-            for seg in (stroke[k:], stroke[:k + 1][::-1]):
-                if len(seg) < 2:
+        else:
+            for qi, k in grid.near(c):
+                other = paths[qi]
+                if other is None or qi == pi or len(other[2]) < 3:
                     continue
-                seg = _trim_start(seg, min(trim, _length(seg) / 2.0))
-                t = _outward(seg, reach)
-                score = t[0] * t_arr[0] + t[1] * t_arr[1]
-                if best is None or score > best[0]:
-                    best = (score, seg[0], t)
-            if best is None or best[0] < 0.7:
-                continue                        # the branch leaves at a clear angle: keep its end
-            _, q, tq = best
-            if not _tangents_agree(pts[0], t_arr, q, tq):
+                y, x = other[2][k]
+                d2 = (y - c[0]) ** 2 + (x - c[1]) ** 2
+                if best_k is None or (d2, qi, k) < best_k:
+                    best_k = (d2, qi, k)
+        if best_k is None or best_k[0] > limit:
+            continue
+        stroke, k = paths[best_k[1]][2], best_k[2]
+        pts = pth[2] if e == 0 else pth[2][::-1]
+        pts = _trim_start(pts, min(trim, _length(pts) / 3.0))
+        d = _outward(pts, reach)
+        t_arr = (-d[0], -d[1])
+        best = None
+        for seg in (stroke[k:], stroke[:k + 1][::-1]):
+            if len(seg) < 2:
                 continue
-            pts = [q] + _hermite(pts[0], t_arr, q, tq)[::-1] + pts
-            pth[2] = pts if e == 0 else pts[::-1]
-            pth[e] = None                       # now a free end lying on the stroke
+            seg = _trim_start(seg, min(trim, _length(seg) / 2.0))
+            t = _outward(seg, reach)
+            score = t[0] * t_arr[0] + t[1] * t_arr[1]
+            if best is None or score > best[0]:
+                best = (score, seg[0], t)
+        if best is None or best[0] < 0.7:
+            continue                        # the branch leaves at a clear angle: keep its end
+        _, q, tq = best
+        if not _tangents_agree(pts[0], t_arr, q, tq):
+            continue
+        pts = [q] + _hermite(pts[0], t_arr, q, tq)[::-1] + pts
+        pth[2] = pts if e == 0 else pts[::-1]
+        pth[e] = None                       # now a free end lying on the stroke
+        if grid is not None:
+            grid.replace(pi, pth[2])
 
 
 def _hermite(p0, t0, p1, t1):
@@ -465,10 +558,37 @@ def resolve_bridges(nodes, paths, width_px: float):
 
     ``nodes`` and ``paths`` are changed in place; one bridge is handled per pass, then the scan
     starts again, until no bridge changes anything.
+
+    Remark 171: the result is exactly that of rescanning all paths from the first one after every
+    change, but a path found unchangeable is looked at again only after something changed at one of
+    its junctions (the branches there, their points or the junction centre), and the incidence lists
+    and path lengths are kept up to date instead of being rebuilt on every pass.
     """
     centres = _Centres(nodes)
-    while _resolve_first_bridge(nodes, paths, centres, width_px):
-        pass
+    inc = _Incidence(paths)
+    lengths: Dict[int, float] = {}
+    heap = list(range(len(paths)))           # paths still to look at, lowest index first
+    queued = set(heap)
+    rejected_at: Dict[int, set] = {}         # node → paths found unchangeable while it looked so
+    while heap:
+        bi = heapq.heappop(heap)
+        queued.discard(bi)
+        n_before = len(paths)
+        dirty = _try_bridge(nodes, paths, centres, inc, lengths, bi, width_px)
+        if dirty is None:                    # unchangeable as long as its junctions stay as they are
+            br = paths[bi]
+            if br is not None:
+                for n in (br[0], br[1]):
+                    if n is not None:
+                        rejected_at.setdefault(n, set()).add(bi)
+            continue
+        again = list(range(n_before, len(paths)))
+        for n in dirty:
+            again.extend(rejected_at.pop(n, ()))
+        for i in again:
+            if i not in queued and paths[i] is not None:
+                heapq.heappush(heap, i)
+                queued.add(i)
     return [p for p in paths if p is not None]
 
 
@@ -485,49 +605,46 @@ class _Centres(dict):
         return c
 
 
-def _resolve_first_bridge(nodes, paths, centres, width_px: float) -> bool:
-    """Handle the first bridge that can be changed; True if something changed."""
+def _try_bridge(nodes, paths, centres, inc: _Incidence, lengths: Dict[int, float], bi: int,
+                width_px: float):
+    """Handle path ``bi`` if it is a bridge that can be changed: returns the nodes whose branches
+    changed (``None`` if nothing was done)."""
     bridge_max = 8.0 * width_px
     collapse_max = 1.5 * width_px
     trim = 1.2 * width_px
     reach = max(6.0, 2.0 * width_px)
-    for bi, br in enumerate(paths):
-        if br is None:
-            continue
-        a, b, bpts = br
-        if a is None or b is None or a == b or nodes[a][0] != "junc" or nodes[b][0] != "junc":
-            continue
-        length = _length(bpts)
-        if length > bridge_max:
-            continue
-        inc = _incidence(paths)
-        ea = [(i, e) for i, e in inc.get(a, []) if i != bi]      # other branches at each end
-        eb = [(i, e) for i, e in inc.get(b, []) if i != bi]
-        if len(ea) != 2 or len(eb) != 2 or len({i for i, _ in ea + eb}) != 4:   # loops: leave to join_chains
-            if length <= collapse_max and len(ea) + len(eb) >= 2:
-                _collapse(nodes, paths, centres, bi, a, b)
-                return True
-            continue
-        ay, ax = centres[a]
-        by, bx = centres[b]
-        u = _unit(by - ay, bx - ax)                              # along the bridge, a → b
-        da = [_outward(_from_end(paths[i], e), reach) for i, e in ea]
-        db = [_outward(_from_end(paths[i], e), reach) for i, e in eb]
-        if _is_rung(da, db, u):
-            # each junction's own two branches form one stroke; the bridge is dropped
-            _replace_bridge(paths, bi, ea, eb, [(ea[0], ea[1]), (eb[0], eb[1])], trim, reach)
-            return True
-        if not _runs_along(da, db, u):
-            if length <= collapse_max:
-                _collapse(nodes, paths, centres, bi, a, b)
-                return True
-            continue
-        # continue each incoming branch with the outgoing branch that keeps its direction best
-        pairs = [(0, 1), (1, 0)] if _crossed(da, db) else [(0, 0), (1, 1)]
-        _replace_bridge(paths, bi, ea, eb, [(ea[ia], eb[ib]) for ia, ib in pairs], trim, reach)
-        return True
-    return False
-
+    br = paths[bi]
+    if br is None:
+        return None
+    a, b, bpts = br
+    if a is None or b is None or a == b or nodes[a][0] != "junc" or nodes[b][0] != "junc":
+        return None
+    length = lengths.get(bi)
+    if length is None:
+        length = lengths[bi] = _length(bpts)
+    if length > bridge_max:
+        return None
+    ea = [(i, e) for i, e in inc.get(a) if i != bi]      # other branches at each end
+    eb = [(i, e) for i, e in inc.get(b) if i != bi]
+    if len(ea) != 2 or len(eb) != 2 or len({i for i, _ in ea + eb}) != 4:   # loops: leave to join_chains
+        if length <= collapse_max and len(ea) + len(eb) >= 2:
+            return _collapse(nodes, paths, centres, bi, a, b, inc, lengths)
+        return None
+    ay, ax = centres[a]
+    by, bx = centres[b]
+    u = _unit(by - ay, bx - ax)                              # along the bridge, a → b
+    da = [_outward(_from_end(paths[i], e), reach) for i, e in ea]
+    db = [_outward(_from_end(paths[i], e), reach) for i, e in eb]
+    if _is_rung(da, db, u):
+        # each junction's own two branches form one stroke; the bridge is dropped
+        return _replace_bridge(paths, bi, ea, eb, [(ea[0], ea[1]), (eb[0], eb[1])], trim, reach, inc)
+    if not _runs_along(da, db, u):
+        if length <= collapse_max:
+            return _collapse(nodes, paths, centres, bi, a, b, inc, lengths)
+        return None
+    # continue each incoming branch with the outgoing branch that keeps its direction best
+    pairs = [(0, 1), (1, 0)] if _crossed(da, db) else [(0, 0), (1, 1)]
+    return _replace_bridge(paths, bi, ea, eb, [(ea[ia], eb[ib]) for ia, ib in pairs], trim, reach, inc)
 
 def _crossed(da, db) -> bool:
     """True if branch 0 at junction a continues best into branch 1 at b (and 1 into 0)."""
@@ -552,35 +669,51 @@ def _is_rung(da, db, u) -> bool:
     return min(rung) >= 0.5 and sum(rung) / 2 > along / 2
 
 
-def _replace_bridge(paths, bi, ea, eb, pairs, trim: float, reach: float):
+def _replace_bridge(paths, bi, ea, eb, pairs, trim: float, reach: float, inc: _Incidence) -> set:
     """Each pair ((i, ei), (j, ej)) of branch ends becomes one path: branch i runs into its node,
-    a Hermite curve, branch j runs out.  The bridge and the four branches are removed."""
+    a Hermite curve, branch j runs out.  The bridge and the four branches are removed.  Returns the
+    nodes whose branches changed."""
     new = []
     for (i, ei), (j, ej) in pairs:
         pts = hermite_join(_to_end(paths[i], ei), _from_end(paths[j], ej), trim, reach)
         new.append([_far_node(paths[i], ei), _far_node(paths[j], ej), pts])
-    for i in {bi, ea[0][0], ea[1][0], eb[0][0], eb[1][0]}:
+    dirty = set()
+    for i in sorted({bi, ea[0][0], ea[1][0], eb[0][0], eb[1][0]}):
+        dirty.update((paths[i][0], paths[i][1]))
+        inc.remove_path(i, paths[i])
         paths[i] = None
-    paths.extend(new)
+    for pth in new:
+        paths.append(pth)
+        inc.add_path(len(paths) - 1, pth)
+        dirty.update((pth[0], pth[1]))
+    dirty.discard(None)
+    return dirty
 
 
-def _collapse(nodes, paths, centres, bi, a, b):
-    """Merge junction b into a (the bridge between them is dropped)."""
+def _collapse(nodes, paths, centres, bi, a, b, inc: _Incidence, lengths: Dict[int, float]) -> set:
+    """Merge junction b into a (the bridge between them is dropped).  Returns the nodes whose
+    branches changed: a, b and the far ends of every branch moved to the merged centre."""
     ca, cb = centres[a], centres[b]
     na, nb = len(nodes[a][1]), len(nodes[b][1])
     nodes[a] = ("junc", nodes[a][1] + nodes[b][1])
     centres[a] = ((ca[0] * na + cb[0] * nb) / (na + nb), (ca[1] * na + cb[1] * nb) / (na + nb))
+    inc.remove_path(bi, paths[bi])
     paths[bi] = None
-    for pth in paths:
-        if pth is None:
-            continue
+    dirty = {a, b}
+    for i in sorted({i for i, _ in inc.get(a)} | {i for i, _ in inc.get(b)}):
+        pth = paths[i]
+        inc.remove_path(i, pth)
         if pth[0] in (a, b):
             pth[0] = a
             pth[2][0] = centres[a]
         if pth[1] in (a, b):
             pth[1] = a
             pth[2][-1] = centres[a]
-
+        inc.add_path(i, pth)
+        lengths.pop(i, None)                 # an end point moved
+        dirty.update((pth[0], pth[1]))
+    dirty.discard(None)
+    return dirty
 
 def join_chains(nodes, edges, width_px: float = 0.0) -> List[Path]:
     """Merge edges through nodes of degree 2; junction ends snap to the cluster centre.
@@ -589,14 +722,40 @@ def join_chains(nodes, edges, width_px: float = 0.0) -> List[Path]:
     branches is continued smoothly through each junction and the branches left there are
     re-attached.  Returns (points (x, y), closed) per stroke."""
     nodes = dict(nodes)
+    if width_px > 0:
+        n_junc = sum(1 for kind, _ in nodes.values() if kind == "junc")
+        if n_junc > MAX_SMOOTH_JUNCTIONS:
+            # remark 172: a dense mesh (a hatched / noisy image, not handwriting) — plain joins
+            _log_dense_once(n_junc)
+            width_px = 0.0
     paths = _initial_paths(nodes, edges)
     if width_px > 0:
         paths = resolve_bridges(nodes, paths, width_px)
     smooth_nodes = _join_through_nodes(nodes, paths, width_px)
-    if width_px > 0:
+    if width_px > 0 and smooth_nodes:
+        trim = 1.2 * width_px
+        grid = _PointGrid(paths, 2.0 * trim)          # remark 171: nearest points via a grid
+        inc = _incidence(paths)                       # ends only leave nodes from here on
         for n in smooth_nodes:
-            _reattach(paths, n, 1.2 * width_px, max(6.0, 2.0 * width_px), _centre(nodes[n][1]))
+            _reattach(paths, n, trim, max(6.0, 2.0 * width_px), _centre(nodes[n][1]),
+                      ends=inc.get(n, ()), grid=grid)
     return _finish_paths(paths)
+
+
+# Remark 172: above this many junction clusters the skeleton is a mesh, not handwriting (real
+# signature photos ≤ 75, synthetic signatures ≤ 204, a 40-line random mesh 5800–7700): bridges,
+# smooth joins and re-attaching are skipped there and the chains are joined plainly.
+MAX_SMOOTH_JUNCTIONS = 1500
+_dense_logged = False
+
+
+def _log_dense_once(n_junc: int) -> None:
+    global _dense_logged
+    if _dense_logged:
+        return
+    _dense_logged = True
+    log.info("centerline: %d junctions > %d — dense mesh, smoothing skipped (plain joins)",
+             n_junc, MAX_SMOOTH_JUNCTIONS)
 
 
 def _initial_paths(nodes, edges):
@@ -615,47 +774,80 @@ def _initial_paths(nodes, edges):
 def _join_through_nodes(nodes, paths, width_px: float) -> set:
     """Merge paths (in place) through every node with exactly two branches, then through junctions
     along their straightest pair of branches (no notch at the joint, an «X» crossing becomes two
-    long strokes).  Returns the junctions joined with a smooth curve."""
+    long strokes).  Returns the junctions joined with a smooth curve.
+
+    Remark 171: the node picked each time is the first one :func:`_incidence` would list — the one
+    with the smallest first (path, end) entry — found from two heaps kept up to date with the
+    incidence lists (lazy entries, checked when they reach the top) instead of a full rebuild per merge."""
     reach = max(6.0, 2.0 * width_px)
     done: set = set()            # junctions without a straight pair
     smooth_nodes: set = set()
+    two: list = []               # (first entry, node) of nodes that may have two branches
+    many: list = []              # … that may have three or more
+    inc = _Incidence(paths)
+
+    def push(n):
+        lst = inc.map.get(n)
+        if not lst:
+            return
+        if len(lst) == 2:
+            if lst[0][0] != lst[1][0]:
+                heapq.heappush(two, (lst[0], n))
+        elif len(lst) >= 3 and n not in done:
+            heapq.heappush(many, (lst[0], n))
+
+    for n in inc.map:
+        push(n)
+    inc.on_change = push
     while True:
-        inc = _incidence(paths)
-        target = next((n for n, lst in inc.items() if len(lst) == 2 and lst[0][0] != lst[1][0]), None)
-        if target is not None:
-            (i, ei), (j, ej) = inc[target]
-        else:
-            pick = _straightest_junction(paths, inc, done, reach)
-            if pick is None:
+        target = None
+        while two:
+            key, n = two[0]
+            lst = inc.map.get(n)
+            if lst and lst[0] == key and len(lst) == 2 and lst[0][0] != lst[1][0]:
+                target = n
+                (i, ei), (j, ej) = lst
                 break
-            target, (i, ei), (j, ej) = pick
+            heapq.heappop(two)
+        if target is None:
+            while many:
+                key, n = many[0]
+                lst = inc.map.get(n)
+                if n in done or not lst or lst[0] != key or len(lst) < 3:
+                    heapq.heappop(many)
+                    continue
+                pair = _straightest_pair(paths, lst, reach)
+                if pair is None:
+                    done.add(n)
+                    heapq.heappop(many)
+                    continue
+                target, (i, ei), (j, ej) = n, pair[0], pair[1]
+                break
+            if target is None:
+                break
+        inc.remove_path(i, paths[i])
+        inc.remove_path(j, paths[j])
         if _merge_paths(paths, i, ei, j, ej, nodes, target, width_px):
             smooth_nodes.add(target)
+        inc.add_path(len(paths) - 1, paths[-1])
     return smooth_nodes
 
 
-def _straightest_junction(paths, inc, done: set, reach: float):
-    """First junction (3+ branches, not in ``done``) with two branches of different paths leaving
-    in nearly opposite directions (cos < −0.6): (node, end, end) of the most opposite pair.
-    Junctions without such a pair are added to ``done``."""
-    for n, lst in inc.items():
-        if n in done or len(lst) < 3:
-            continue
-        dirs = [_outward(_from_end(paths[i], e), reach) for i, e in lst]
-        cand = None
-        for u in range(len(lst)):
-            for v in range(u + 1, len(lst)):
-                if lst[u][0] == lst[v][0]:
-                    continue
-                dot = _dot(dirs[u], dirs[v])
-                if dot < -0.6 and (cand is None or dot < cand[0]):
-                    cand = (dot, u, v)
-        if cand is None:
-            done.add(n)
-            continue
-        return n, lst[cand[1]], lst[cand[2]]
-    return None
-
+def _straightest_pair(paths, lst, reach: float):
+    """The two branch ends of a junction (``lst`` = its (path, end) list) of different paths leaving
+    in the most nearly opposite directions with cos < −0.6, or ``None``."""
+    dirs = [_outward(_from_end(paths[i], e), reach) for i, e in lst]
+    cand = None
+    for u in range(len(lst)):
+        for v in range(u + 1, len(lst)):
+            if lst[u][0] == lst[v][0]:
+                continue
+            dot = _dot(dirs[u], dirs[v])
+            if dot < -0.6 and (cand is None or dot < cand[0]):
+                cand = (dot, u, v)
+    if cand is None:
+        return None
+    return lst[cand[1]], lst[cand[2]]
 
 def _merge_paths(paths, i, ei, j, ej, nodes, node, width_px: float) -> bool:
     """Replace paths i and j (meeting at ``node`` with ends ei, ej) by one appended path.  At a
