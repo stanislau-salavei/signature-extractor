@@ -1003,9 +1003,18 @@ def _temp_path(folder: Path, base: str, fmt: str) -> Path:
     return folder / f".{base}.{fmt.lower()}{TEMP_SUFFIX}"
 
 
+FILE_ATTRIBUTE_HIDDEN = 0x2
+FILE_ATTRIBUTE_NORMAL = 0x80
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
 def _hide(path: Path) -> None:
     """Remark 191: the leading dot hides a temp file on Linux / macOS; on Windows set the hidden attribute."""
-    if os.name != "nt":
+    if not _on_windows():
         return
     try:
         import ctypes
@@ -1013,6 +1022,28 @@ def _hide(path: Path) -> None:
             log.debug("could not hide %s", path)
     except Exception:
         log.debug("could not hide %s", path, exc_info=True)
+
+
+def _unhide(path: Path) -> None:
+    """Remark 195: ``os.replace`` keeps the hidden attribute of the temp file, so the saved file would be hidden
+    in Explorer — clear only that bit (other attributes stay; none left → FILE_ATTRIBUTE_NORMAL).  Windows only;
+    a failure is logged, the file is saved anyway."""
+    if not _on_windows():
+        return
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        attrs = k32.GetFileAttributesW(str(path)) & 0xFFFFFFFF
+        if attrs == INVALID_FILE_ATTRIBUTES:
+            log.warning("could not read the attributes of %s", path)
+            return
+        if not attrs & FILE_ATTRIBUTE_HIDDEN:
+            return
+        rest = attrs & ~FILE_ATTRIBUTE_HIDDEN & 0xFFFFFFFF
+        if not k32.SetFileAttributesW(str(path), rest or FILE_ATTRIBUTE_NORMAL):
+            log.warning("could not clear the hidden attribute of %s", path)
+    except Exception:
+        log.warning("could not clear the hidden attribute of %s", path, exc_info=True)
 
 
 def _remove(path: Path) -> None:
@@ -1081,6 +1112,7 @@ def write_outputs(folder: Path, base: str, outputs: dict) -> List[Path]:
                 err = classify_save_error(exc, "replace", target)
                 err.saved, err.not_saved = list(written), targets[len(written):]
                 raise err from exc
+            _unhide(target)                         # remark 195: the saved file is not hidden
             written.append(target)
         return written
     finally:
