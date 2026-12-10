@@ -20,6 +20,9 @@ class BatchFlowMixin:
     def reset_batch(self):
         for j in self.state.clear_batch():
             self.worker.cancel(f"job:{j.id}")
+        # remark 181: a preview trace / PNG of the photos being left stops at once
+        for ch in ("preview_trace", "preview_png", "scan"):
+            self.worker.cancel(ch)
 
     def start_batch(self, batch: Batch):
         """Screen 03 while the first photo is processed, then screen 2; the rest runs in the background."""

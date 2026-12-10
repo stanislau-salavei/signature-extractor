@@ -15,6 +15,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from core.worker import raise_if_cancelled as _check   # remark 181
+
 log = logging.getLogger(__name__)
 
 try:
@@ -36,6 +38,7 @@ def zhang_suen(bm: np.ndarray) -> np.ndarray:
     """Classic Zhang–Suen thinning, vectorised; returns a one-pixel 8-connected skeleton."""
     img = np.pad(bm.astype(np.uint8), 1)
     while True:
+        _check()   # remark 181: cancel point
         changed = False
         for step in (0, 1):
             p2, p3, p4 = img[:-2, 1:-1], img[:-2, 2:], img[1:-1, 2:]
@@ -149,6 +152,7 @@ def skeleton_graph(sk: np.ndarray):
         visited.add(first)
         cur, before = first, prev
         while True:
+            _check()   # remark 181: cancel point
             nb = [q for q in _neighbours(sk, cur) if q != before and q not in path[-3:]]
             hit = [q for q in nb if q in node_of and not (node_of[q] == start_node and len(path) < 2)]
             if hit:
@@ -275,6 +279,7 @@ def stitch_edges(edges, nodes=None, attach_px: float = 0.0):
     of a neighbouring edge, just next to the junction)."""
     edges = [list(e) for e in edges]
     while True:
+        _check()   # remark 181: cancel point
         pair = _touching_loose_ends(edges)
         if pair is None:
             break
@@ -354,6 +359,7 @@ def _length(path: Sequence[Pixel]) -> float:
 def prune_spurs(nodes, edges, spur_px: float, rounds: int = 3):
     """Remove short branches that end in an end point and hang off a junction."""
     for _ in range(rounds):
+        _check()   # remark 181: cancel point
         deg = _degrees(edges)
         keep, removed = [], False
         for e in edges:
@@ -571,6 +577,7 @@ def resolve_bridges(nodes, paths, width_px: float):
     queued = set(heap)
     rejected_at: Dict[int, set] = {}         # node → paths found unchangeable while it looked so
     while heap:
+        _check()   # remark 181: cancel point
         bi = heapq.heappop(heap)
         queued.discard(bi)
         n_before = len(paths)
@@ -739,6 +746,7 @@ def join_chains(nodes, edges, width_px: float = 0.0, label: str = "") -> List[Pa
         grid = _PointGrid(paths, 2.0 * trim)          # remark 171: nearest points via a grid
         inc = _incidence(paths)                       # ends only leave nodes from here on
         for n in smooth_nodes:
+            _check()   # remark 181: cancel point
             _reattach(paths, n, trim, max(6.0, 2.0 * width_px), _centre(nodes[n][1]),
                       ends=inc.get(n, ()), grid=grid)
     return _finish_paths(paths)
@@ -793,6 +801,7 @@ def _join_through_nodes(nodes, paths, width_px: float) -> set:
         push(n)
     inc.on_change = push
     while True:
+        _check()   # remark 181: cancel point
         target = None
         while two:
             key, n = two[0]
@@ -913,6 +922,7 @@ def centerline_paths(bm: np.ndarray, spur_px: Optional[float] = None, label: str
     edges = prune_spurs(nodes, stitch_edges(edges, nodes, max(3.0, width_px)), spur_px)
     out = []
     for pts, closed in join_chains(nodes, edges, width_px, label):
+        _check()   # remark 181: cancel point
         # pixel centres
         pts = [(x + 0.5, y + 0.5) for x, y in pts]
         if len(pts) == 1:

@@ -10,6 +10,22 @@ from typing import Any, Callable, Dict, Optional
 log = logging.getLogger(__name__)
 
 
+class Cancelled(Exception):
+    """Remark 181: the running task's channel was cancelled or got a newer task; the work stops at once."""
+
+
+_local = threading.local()
+
+
+def raise_if_cancelled() -> None:
+    """Remark 181: cooperative cancel point for long computations (centreline trace, folder listing).
+    Inside a worker task whose channel was cancelled or superseded it raises :class:`Cancelled`; anywhere
+    else (UI thread, tests, a plain call) it does nothing.  Cheap enough for inner loops."""
+    task = getattr(_local, "task", None)
+    if task is not None and not task[0].is_current(task[1], task[2]):
+        raise Cancelled(task[1])
+
+
 class BackgroundWorker:
     """Runs tasks one by one on a daemon thread.
 
@@ -68,12 +84,18 @@ class BackgroundWorker:
             if not self.is_current(channel, token):
                 self._done_one()
                 continue
+            _local.task = (self, channel, token)
             try:
                 res = fn()
                 self.results.put((channel, token, on_done, res, None))
+            except Cancelled:
+                log.debug("background task %s cancelled while running", channel)
+                self._done_one()
             except BaseException as exc:  # noqa: BLE001 — reported to UI, logged
                 log.exception("background task %s failed", channel)
                 self.results.put((channel, token, on_error, None, exc))
+            finally:
+                _local.task = None
 
     def poll(self) -> int:
         """Deliver finished results on the calling (UI) thread. Returns count."""

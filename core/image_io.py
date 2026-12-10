@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
+from core.worker import raise_if_cancelled
+
 
 try:
     import cv2
@@ -119,11 +121,12 @@ def scan_inputs(paths: Sequence[Path]) -> ScanResult:
     """Sort dropped / opened paths into photos, non-photos and files over 50 MB.
     Folders are expanded with their subfolders (remark 175): the files of a folder sorted by name, then each
     subfolder in name order; hidden files and folders (a leading dot) are ignored, links to folders are not
-    followed.  Remark 183: for folders it runs in the background worker (``ui/open_flow.py``)."""
+    followed.  Remark 183: for folders it runs in the background worker (``ui/open_flow.py``); remark 181: it
+    stops at once when that task is cancelled."""
     res = ScanResult()
     for p in paths:
         p = Path(p)
-        items = _folder_files(p) if p.is_dir() else [p]
+        items = _folder_files(p, raise_if_cancelled) if p.is_dir() else [p]
         for f in items:
             if not is_supported_image(f):
                 res.skipped_other.append(f)
