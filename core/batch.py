@@ -63,7 +63,7 @@ class Job:
         self.saved = False
         self.version = 0            # bumped by every state change
         self.done_version = -1      # version of the last finished processing (-1 = never processed)
-        self.source: Optional[ex.ExportSource] = None
+        self._source = None         # ExportSource, or ex.PackedSource while unloaded (remark 184)
         self.stroke_count = 0
         self.doubts: Tuple[str, ...] = ()   # remark 48: why the result looks doubtful (export stays open)
         self.size_mm: Tuple[float, float] = (0.0, 0.0)
@@ -71,6 +71,22 @@ class Job:
         self.thumb: Optional[Image.Image] = None
 
     # ------------------------------------------------------------------ state
+    @property
+    def source(self) -> Optional[ex.ExportSource]:
+        """The export source (tight mask + soft mask).  Remark 184: while the photo is unloaded it is kept
+        packed; reading it gives the identical source (kept unpacked again only for a loaded photo, so the
+        object stays the same while the photo is shown)."""
+        src = self._source
+        if isinstance(src, ex.PackedSource):
+            src = src.unpack()
+            if self.photo is not None:
+                self._source = src
+        return src
+
+    @source.setter
+    def source(self, value: Optional[ex.ExportSource]) -> None:
+        self._source = value
+
     @property
     def stem(self) -> str:
         return Path(self.name).stem
@@ -157,9 +173,12 @@ class Job:
         return True
 
     def unload(self) -> None:
-        """Free the working photo and the full-size masks (the summary stays)."""
+        """Free the working photo and the full-size masks (the summary stays); remark 184: the export
+        source is kept packed."""
         self.photo = None
         self.result = None
+        if isinstance(self._source, ex.ExportSource):
+            self._source = ex.pack_source(self._source)
 
 
 def make_thumbnail(photo: P.Photo, result: Optional[P.ProcessResult], px: int = THUMB_PX) -> Image.Image:
