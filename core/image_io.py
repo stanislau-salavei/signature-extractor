@@ -148,6 +148,19 @@ ORIENTATION_TRANSPOSE = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.
                          8: Image.Transpose.ROTATE_90}
 
 
+def to_uint8(arr: np.ndarray) -> np.ndarray:
+    """Pixel values of a 16-bit or float image → 0…255.  Remark 189: a float image with values 0…1 (float TIFF)
+    is scaled by 255 instead of being cut to 0 / 1 (it loaded near-black); other floats and integers are
+    clipped as before (OpenCV ``convertScaleAbs``)."""
+    if arr.dtype == np.uint16:
+        return (arr / 257).astype(np.uint8)
+    if np.issubdtype(arr.dtype, np.floating):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+        if arr.size and float(arr.max()) <= 1.0:
+            return np.clip(np.rint(arr * 255.0), 0, 255).astype(np.uint8)
+    return cv2.convertScaleAbs(arr)
+
+
 def apply_orientation(img: Image.Image, orientation: int) -> Image.Image:
     """Remark 118 (audit B13): one orientation function for the HEIF / clipboard and the OpenCV branches."""
     transpose = ORIENTATION_TRANSPOSE.get(orientation)
@@ -363,6 +376,8 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
             arr = cv2.imdecode(data, cv2.IMREAD_UNCHANGED) if data.size else None
         if arr is None:
             raise ImageLoadError(path.name)
+        if np.issubdtype(arr.dtype, np.floating):
+            arr = to_uint8(arr)         # remark 189: before the white backing / resize, which expect 0…255
         if reduce == 1:
             stored = None
             check_pixels(path.name, arr.shape[1], arr.shape[0])   # a header Pillow couldn't read
@@ -372,8 +387,8 @@ def load_image(path: Path, max_side: Optional[int] = None) -> Tuple[Image.Image,
                 if arr.ndim == 3 and arr.shape[2] == 4:
                     arr = _onto_white(arr)  # as prepare_photo does, so no dark fringe from hidden pixels
                 arr = cv2.resize(arr, target, interpolation=cv2.INTER_AREA)
-        if arr.dtype != np.uint8:  # 16-bit PNG / TIFF
-            arr = (arr / 257).astype(np.uint8) if arr.dtype == np.uint16 else cv2.convertScaleAbs(arr)
+        if arr.dtype != np.uint8:  # 16-bit PNG / TIFF, float TIFF
+            arr = to_uint8(arr)
         if arr.ndim == 2:
             img = Image.fromarray(arr, "L").convert("RGB")
         elif arr.shape[2] == 4:
