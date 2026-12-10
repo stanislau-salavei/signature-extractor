@@ -1,8 +1,8 @@
 """Remarks 171 / 172: the centreline of a dense mesh (a hatched or noisy image) must not take minutes.
 
 171 — the junction joining keeps its incidence lists, path lengths and a point grid up to date
-instead of rebuilding them per merge (same result, bit for bit); 172 — above
-``MAX_SMOOTH_JUNCTIONS`` junction clusters smoothing is skipped and the chains are joined plainly.
+instead of rebuilding them per merge (same result, bit for bit); 172 / 182 — above
+``MAX_SMOOTH_JUNCTIONS`` (10 000) junction clusters smoothing is skipped and the chains are joined plainly.
 Only synthetic images are used."""
 from __future__ import annotations
 
@@ -66,30 +66,41 @@ def test_r171_dense_mesh_below_the_guard_is_fast():
     assert len(paths) > 100
 
 
-def test_r172_mesh_above_the_guard_is_joined_plainly_and_logged_once(monkeypatch, caplog):
-    """~2350 junctions: plain joins, about a second (before remark 171 the smooth joins took ~11 minutes)."""
-    monkeypatch.setattr(C, "_dense_logged", False)
+def test_r172_mesh_above_the_guard_is_joined_plainly_and_logged_every_time(monkeypatch, caplog):
+    """Remark 182: the guard (here lowered to 1500) gives the plain joins and logs every image it hits."""
+    monkeypatch.setattr(C, "MAX_SMOOTH_JUNCTIONS", 1500)
     bm = _mesh(800, 600, 25, 2)
     nodes, edges = _graph(bm, 2.0)
     assert _junctions(nodes) > C.MAX_SMOOTH_JUNCTIONS
     with caplog.at_level(logging.INFO, logger="core.centerline"):
+        smooth = C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 2.0, "a.png")
+        C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 2.0, "b.png")
+    assert repr(smooth) == repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 0.0))
+    dense = [r.getMessage() for r in caplog.records if "dense mesh" in r.getMessage()]
+    assert len(dense) == 2 and "a.png" in dense[0] and "b.png" in dense[1]
+
+
+def test_r182_guard_is_only_a_safety_net(caplog):
+    """Remark 182: 10 000 junctions; a ~2350-junction mesh keeps its smooth joins and is still fast."""
+    assert C.MAX_SMOOTH_JUNCTIONS == 10_000
+    bm = _mesh(800, 600, 25, 2)
+    nodes, edges = _graph(bm, 2.0)
+    assert 2000 < _junctions(nodes) < C.MAX_SMOOTH_JUNCTIONS
+    with caplog.at_level(logging.INFO, logger="core.centerline"):
         t = time.perf_counter()
         smooth = C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 2.0)
-        assert time.perf_counter() - t < 20.0
-        C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 2.0)
-    assert repr(smooth) == repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 0.0))
-    dense = [r for r in caplog.records if "dense mesh" in r.getMessage()]
-    assert len(dense) == 1
+        assert time.perf_counter() - t < 20.0           # 1.7 s here; ~11 min before remark 171
+    assert repr(smooth) != repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 0.0))
+    assert not [r for r in caplog.records if "dense mesh" in r.getMessage()]
 
 
 def test_r172_handwriting_keeps_smoothing(monkeypatch):
     """The guard is far above handwriting; forcing it lower switches to the plain joins."""
     nodes, edges = _graph(_signature(), 3.0)
-    assert 3 <= _junctions(nodes) < C.MAX_SMOOTH_JUNCTIONS / 5
+    assert 3 <= _junctions(nodes) < 300
     plain = repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 0.0))
     assert repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 3.0)) != plain
     monkeypatch.setattr(C, "MAX_SMOOTH_JUNCTIONS", 2)
-    monkeypatch.setattr(C, "_dense_logged", True)
     assert repr(C.join_chains(copy.deepcopy(nodes), copy.deepcopy(edges), 3.0)) == plain
 
 

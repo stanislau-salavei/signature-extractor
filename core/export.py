@@ -638,7 +638,7 @@ def centerline_pixel_paths(source: ExportSource, tw: int, th: int) -> list:
     if cv2 is not None:
         alpha = cv2.GaussianBlur(alpha, (0, 0), 0.8)
     bm = alpha >= int(round(255 * TRACE_THRESHOLD))
-    paths = centerline_paths(bm)
+    paths = centerline_paths(bm, label=source.name)
     if f == 1:
         return paths
     # pixel centres: (i + 0.5) / f − 0.5 in the ``tw`` × ``th`` grid

@@ -715,18 +715,20 @@ def _collapse(nodes, paths, centres, bi, a, b, inc: _Incidence, lengths: Dict[in
     dirty.discard(None)
     return dirty
 
-def join_chains(nodes, edges, width_px: float = 0.0) -> List[Path]:
+def join_chains(nodes, edges, width_px: float = 0.0, label: str = "") -> List[Path]:
     """Merge edges through nodes of degree 2; junction ends snap to the cluster centre.
 
     With a stroke width (``width_px > 0``) bridges are resolved first, the straightest pair of
     branches is continued smoothly through each junction and the branches left there are
-    re-attached.  Returns (points (x, y), closed) per stroke."""
+    re-attached.  Returns (points (x, y), closed) per stroke.  ``label`` (the photo name) only goes
+    into the log line of the remark-172 guard."""
     nodes = dict(nodes)
     if width_px > 0:
         n_junc = sum(1 for kind, _ in nodes.values() if kind == "junc")
         if n_junc > MAX_SMOOTH_JUNCTIONS:
             # remark 172: a dense mesh (a hatched / noisy image, not handwriting) — plain joins
-            _log_dense_once(n_junc)
+            log.info("centerline %s: %d junctions > %d — dense mesh, smoothing skipped (plain joins)",
+                     label or "?", n_junc, MAX_SMOOTH_JUNCTIONS)   # remark 182: every time
             width_px = 0.0
     paths = _initial_paths(nodes, edges)
     if width_px > 0:
@@ -743,19 +745,10 @@ def join_chains(nodes, edges, width_px: float = 0.0) -> List[Path]:
 
 
 # Remark 172: above this many junction clusters the skeleton is a mesh, not handwriting (real
-# signature photos ≤ 75, synthetic signatures ≤ 204, a 40-line random mesh 5800–7700): bridges,
-# smooth joins and re-attaching are skipped there and the chains are joined plainly.
-MAX_SMOOTH_JUNCTIONS = 1500
-_dense_logged = False
-
-
-def _log_dense_once(n_junc: int) -> None:
-    global _dense_logged
-    if _dense_logged:
-        return
-    _dense_logged = True
-    log.info("centerline: %d junctions > %d — dense mesh, smoothing skipped (plain joins)",
-             n_junc, MAX_SMOOTH_JUNCTIONS)
+# signature photos ≤ 75, synthetic signatures ≤ 204): bridges, smooth joins and re-attaching are skipped
+# there and the chains are joined plainly.  Remark 182: since remark 171 the smooth joins are fast, so this
+# is only a safety net (a 40-line random mesh with 5800–7700 junctions keeps its smooth joins).
+MAX_SMOOTH_JUNCTIONS = 10_000
 
 
 def _initial_paths(nodes, edges):
@@ -902,8 +895,9 @@ def simplify_path(pts: List[Tuple[float, float]], closed: bool, tol: float) -> L
 
 
 # --------------------------------------------------------------------------- main entry
-def centerline_paths(bm: np.ndarray, spur_px: Optional[float] = None) -> List[Path]:
-    """Bitmap (bool, True = ink) → list of (points in pixel coordinates (x, y), closed)."""
+def centerline_paths(bm: np.ndarray, spur_px: Optional[float] = None, label: str = "") -> List[Path]:
+    """Bitmap (bool, True = ink) → list of (points in pixel coordinates (x, y), closed).  ``label``: the photo
+    name for the log."""
     if not bm.any():
         return []
     sk = zhang_suen(bm)
@@ -918,7 +912,7 @@ def centerline_paths(bm: np.ndarray, spur_px: Optional[float] = None) -> List[Pa
     nodes, edges = skeleton_graph(sk)
     edges = prune_spurs(nodes, stitch_edges(edges, nodes, max(3.0, width_px)), spur_px)
     out = []
-    for pts, closed in join_chains(nodes, edges, width_px):
+    for pts, closed in join_chains(nodes, edges, width_px, label):
         # pixel centres
         pts = [(x + 0.5, y + 0.5) for x, y in pts]
         if len(pts) == 1:
