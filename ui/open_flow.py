@@ -77,14 +77,18 @@ class OpenFlowMixin:
             return
         self.reset_batch()
         self.job = None
-        self.show_page("busy")
-        self.worker.submit("scan", lambda: P.scan_inputs(paths),
+        self.show_page("busy", scan=True)       # remark 193: «Загрузка · Ищем фото в папке», step 1 stays current
+        dirs = {p for p in paths if p.is_dir()}
+        self.worker.submit("scan", lambda: P.scan_inputs(paths, dirs),
                            lambda scan: self._scanned(scan, is_batch, True), self._scan_failed)
 
     def _scan_failed(self, exc):
-        log.warning("folder scan failed: %s", exc)
+        """Remark 193: the opened folder cannot be listed — say why on screen 1 (the red line of
+        «В этой папке нет фото»): no access, or a general «Не удалось открыть папку»."""
+        log.warning("folder scan failed: %s", exc, exc_info=exc)
         self.go_home(keep_error=True)
-        self.import_page.show_error(self.t("import.no_photos"))
+        key = "import.folder_denied" if isinstance(exc, PermissionError) else "import.folder_failed"
+        self.import_page.show_error(self.t(key))
 
     def _scanned(self, scan, is_batch: bool, folders: bool):
         if not scan.photos:

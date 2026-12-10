@@ -21,6 +21,7 @@ class DropZone(Box):
         super().__init__(master, bg="bg")
         self.app = app
         self.mode = "idle"   # idle | over | busy
+        self.scan = False    # remark 193: busy while a folder is listed («Загрузка · Ищем фото в папке»)
         self.angle = 0
         self.open_btn = Button(self, app.t("menu.open_file"), kind="primary", icon="image_btn", size="lg",
                                bg="drop", command=app.open_file_dialog,
@@ -28,12 +29,14 @@ class DropZone(Box):
         self.batch_btn = Button(self, app.t("import.batch_folder"), kind="secondary", icon="folder_batch",
                                 size="lg", bg="drop", command=app.open_folder_dialog)
 
-    def set_mode(self, mode):
-        if mode != self.mode:
-            self.mode = mode
+    def set_mode(self, mode, scan=False):
+        scan = mode == "busy" and scan
+        if mode != self.mode or scan != self.scan:
+            start = mode == "busy" and self.mode != "busy"
+            self.mode, self.scan = mode, scan
             self.redraw()
             self._place_buttons()
-            if mode == "busy":
+            if start:
                 self._tick()
 
     def _tick(self):
@@ -84,9 +87,10 @@ class DropZone(Box):
         if self.mode == "busy":
             top = (h - BUSY_CONTENT_H) / 2
             self._draw_spinner()
-            self.text(w / 2, top + 36 + 24 + 10, self.app.t("import.progress_title"), 16, "semibold", anchor="center")
-            self.text(w / 2, top + 36 + 24 + 20 + 16 + 8, self.app.t("import.progress_sub"), 13, color="muted",
-                      anchor="center")
+            title, sub = ("import.scan_title", "import.scan_sub") if self.scan else \
+                ("import.progress_title", "import.progress_sub")
+            self.text(w / 2, top + 36 + 24 + 10, self.app.t(title), 16, "semibold", anchor="center")
+            self.text(w / 2, top + 36 + 24 + 20 + 16 + 8, self.app.t(sub), 13, color="muted", anchor="center")
             return
         top = self._inner_top()
         self.rrect(w / 2 - DROP_TILE / 2, top, DROP_TILE, DROP_TILE, 8, "accent_soft_drop", bg=fill)

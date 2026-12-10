@@ -9,7 +9,7 @@ import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 from PIL import Image
@@ -117,15 +117,19 @@ class ScanResult:
     too_large: List[Path] = field(default_factory=list)       # > 50 MB (panel 45 / 46)
 
 
-def scan_inputs(paths: Sequence[Path]) -> ScanResult:
+def scan_inputs(paths: Sequence[Path], folders: Optional[Set[Path]] = None) -> ScanResult:
     """Sort dropped / opened paths into photos, non-photos and files over 50 MB.
     Folders are expanded with their subfolders (remark 175): the files of a folder sorted by name, then each
     subfolder in name order; hidden files and folders (a leading dot) are ignored, links to folders are not
     followed.  Remark 183: for folders it runs in the background worker (``ui/open_flow.py``); remark 181: it
-    stops at once when that task is cancelled."""
+    stops at once when that task is cancelled.  Remark 193: an opened folder that cannot be listed (no access,
+    removed, network error) raises its ``OSError``; an unreadable subfolder is skipped (logged).  ``folders``: the
+    paths that were folders when chosen — one that is no longer a folder raises ``FileNotFoundError``."""
     res = ScanResult()
     for p in paths:
         p = Path(p)
+        if folders is not None and p in folders and not p.is_dir():
+            raise FileNotFoundError(2, "folder not found", str(p))     # remark 193: removed since it was chosen
         items = _folder_files(p, raise_if_cancelled) if p.is_dir() else [p]
         for f in items:
             if not is_supported_image(f):
@@ -148,6 +152,8 @@ def _folder_files(folder: Path, check=None) -> List[Path]:
         try:
             entries = sorted((c for c in d.iterdir() if not c.name.startswith(".")), key=lambda c: c.name.lower())
         except OSError:
+            if d == folder:
+                raise             # remark 193: the opened folder itself (no access, gone) is an error for the caller
             log.warning("cannot list folder %s", d, exc_info=True)
             continue
         files, dirs = [], []

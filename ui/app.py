@@ -89,6 +89,7 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
     def __init__(self, argv: Sequence[str]):
         platform_win.enable_per_monitor_dpi_v2()
         self.state = AppState(LOADED_MAX)      # remark 82: page, photo, batch, saving … (no UI)
+        self.busy_scan = False                 # remark 193: the busy page lists a folder (show_page(scan=True))
         self.settings = SettingsManager(list(argv))
         self.i18n = I18n(ROOT_DIR / "i18n" / "strings_ru_en.csv", self.settings.effective_language())
         self.settings.fix_save_folder(self.t("export.default_folder"))      # remark 83
@@ -273,8 +274,8 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
     def update_header(self):
         labels = [self.t("shell.step.import"), self.t("shell.step.process"), self.t("shell.step.export")]
         can_export = self.can_export()
-        if self.page in ("import",):
-            active, done, enabled = 0, set(), {0}
+        if self.page in ("import",) or (self.page == "busy" and self.busy_scan):
+            active, done, enabled = 0, set(), {0}        # remark 193: a folder scan is still step 1
         elif self.page == "busy":
             active, done, enabled = 1, {0}, {1}
         elif self.page == "process":
@@ -311,7 +312,9 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
             areas += page.focus_areas()
         return areas + [page]
 
-    def show_page(self, name: str):
+    def show_page(self, name: str, scan: bool = False):
+        """``scan`` (remark 193): the busy page lists a folder — «Загрузка» on step 1, not «Обработка фото»."""
+        self.busy_scan = name == "busy" and scan
         self.state.set_page(name)
         Popup.close_current()
         self.kbd_focus.reset()
@@ -319,7 +322,7 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
             self.process_page = ProcessPage(self.root, self)
         if name == "export" and self.export_page is None:
             self.export_page = ExportPage(self.root, self)
-        self.import_page.drop.set_mode("busy" if name == "busy" else "idle")
+        self.import_page.drop.set_mode("busy" if name == "busy" else "idle", scan=self.busy_scan)
         if name == "process":
             self.process_page.on_show()
         if name == "export":

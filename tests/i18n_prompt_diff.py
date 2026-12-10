@@ -67,6 +67,8 @@ ADDED = {
     "export.png.too_large.lower", "export.png.too_large.body_size",
     # (178) third-party licences in «О программе»
     "about.third_party",
+    # (193) the busy page while a folder is listed; a folder that cannot be opened
+    "import.scan_title", "import.scan_sub", "import.folder_denied", "import.folder_failed",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}
