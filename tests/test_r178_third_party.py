@@ -41,14 +41,15 @@ def test_r178_about_dialog_link_opens_the_file(app, tmp_path, monkeypatch):
     f.write_text("x", encoding="utf-8")
     monkeypatch.setattr(type(app), "third_party_licenses_path", staticmethod(lambda: f))
     opened = []
-    monkeypatch.setattr("ui.app.subprocess.Popen", lambda cmd, *a, **k: opened.append(cmd))
+    monkeypatch.setattr("ui.app.subprocess.Popen", lambda cmd, *a, **k: opened.append(cmd[-1]))
+    monkeypatch.setattr("ui.app.os.startfile", lambda p, *a: opened.append(p), raising=False)      # Windows
     dlg = AboutDialog(app)
     pump(app, 10)
     links = [w for w in dlg.widgets if isinstance(w, Link)]
     assert [lk.label for lk in links][-1] == "Лицензии сторонних компонентов"
     assert links[-1].ly > links[-2].ly                          # its own row under «Лицензия GNU GPLv3»
     links[-1].command()
-    assert opened == [["xdg-open", str(f)]]
+    assert opened == [str(f)]
     monkeypatch.setattr(type(app), "third_party_licenses_path", staticmethod(lambda: None))
     assert app.open_third_party_licenses() is False             # a source run without the file: nothing opens
     while current_dialog() is not None:
