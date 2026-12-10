@@ -88,7 +88,7 @@
 
 ## Сборка из исходников
 
-Нужен Python 3.13 (эта версия используется в CI).
+Нужен Python 3.14 (эта версия используется в CI).
 
 ```bash
 pip install -r requirements.txt
@@ -102,7 +102,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q tests
 ```
 
-Установщик (Windows x64, Python 3.13, Inno Setup 6.7.1 — версии, на которых собирает CI):
+Установщик (Windows x64, Python 3.14, Inno Setup 6.7.1 — версии, на которых собирает CI):
 
 ```bash
 pip install --require-hashes --no-deps -r packaging/requirements-win.lock
