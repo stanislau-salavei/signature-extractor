@@ -46,7 +46,10 @@ class UpdateController:
         self.quit: Callable[[], None] = app.quit
         self._q: "queue.Queue" = queue.Queue()
         self._polling = False
+        self._threads = 0             # remark 187: network threads still running (the poll timer stops at 0)
+        self._threads_lock = threading.Lock()
         self.checking = False
+        self._manual_waiting = False  # remark 188: «Проверить сейчас» pressed during the silent check
         self.pending = None           # Release waiting for screen 1 (silent check)
         self.dialog = None
         self._cancel: Optional[threading.Event] = None
@@ -60,12 +63,23 @@ class UpdateController:
             except BaseException as exc:   # noqa: BLE001
                 log.debug("UpdateController._run.work: BaseException caught", exc_info=True)   # remark 81
                 self._q.put((done, None, exc))
+            finally:                       # after the result is queued, so the last poll still delivers it
+                with self._threads_lock:
+                    self._threads -= 1
+        with self._threads_lock:
+            self._threads += 1
         threading.Thread(target=work, name="updater", daemon=True).start()
         if not self._polling:
             self._polling = True
             self.app.root.after(self.POLL_MS, self._poll)
 
+    def _idle(self) -> bool:
+        with self._threads_lock:
+            return self._threads == 0 and self._q.empty()
+
     def _poll(self):
+        """Deliver queued results; remark 187: the timer stops once no network thread runs and the queue is
+        empty (the next check or download starts it again)."""
         try:
             while True:
                 cb, res, exc = self._q.get_nowait()
@@ -75,6 +89,9 @@ class UpdateController:
                     log.exception("update callback failed")
         except queue.Empty:
             pass
+        if self._idle():
+            self._polling = False
+            return
         try:
             self.app.root.after(self.POLL_MS, self._poll)
         except Exception:
@@ -83,6 +100,10 @@ class UpdateController:
 
     # ------------------------------------------------------------------ checks
     def startup(self):
+        try:                              # remark 185: the installer of an update already installed
+            U.clear_installed(self.app.VERSION_STR, self.dest_dir)
+        except Exception:
+            log.warning("UpdateController.startup: Exception caught", exc_info=True)   # remark 81
         s = self.app.settings
         if os.environ.get("SE_NO_UPDATE_CHECK") == "1":
             return
@@ -92,6 +113,8 @@ class UpdateController:
 
     def check(self, manual: bool):
         if self.checking:
+            # remark 188: the silent start-up check is running — its result is shown as for this press
+            self._manual_waiting = self._manual_waiting or manual
             return
         self.checking = True
         cur = self.app.VERSION_STR
@@ -100,6 +123,8 @@ class UpdateController:
 
     def _checked(self, res: U.CheckResult, manual: bool):
         self.checking = False
+        manual = manual or self._manual_waiting
+        self._manual_waiting = False
         app = self.app
         if res.status != "offline":
             app.settings.set("last_update_check", U.now_iso())

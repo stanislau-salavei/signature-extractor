@@ -394,3 +394,71 @@ def test_later_and_silent_check_only_on_screen_1(app, tmp_path, monkeypatch):
     pump(app, 30)
     assert popups().current is None and app.settings.get("last_update_check") is None
     app.settings.set("check_updates", False)
+
+
+# ================================================================== remarks 185–188
+def test_r185_installed_update_files_removed_at_start(tmp_path):
+    for name in ("SignatureExtractor-1.0.2-setup.exe", "SignatureExtractor-1.0.2-setup.exe.sha256",
+                 "SignatureExtractor-1.0.3-setup.exe.part", "SignatureExtractor-1.0.4-setup.exe",
+                 "SignatureExtractor-9.0-setup.exe.sig", "notes.txt"):
+        (tmp_path / name).write_bytes(b"x")
+    gone = U.clear_installed("1.0.3", tmp_path)
+    assert sorted(p.name for p in gone) == ["SignatureExtractor-1.0.2-setup.exe", "SignatureExtractor-1.0.2-setup.exe.sha256",
+                                            "SignatureExtractor-1.0.3-setup.exe.part"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["SignatureExtractor-1.0.4-setup.exe",
+                                                          "SignatureExtractor-9.0-setup.exe.sig", "notes.txt"]
+    assert U.clear_installed("1.0.3", tmp_path / "missing") == [] and not (tmp_path / "missing").exists()
+
+
+def test_r185_startup_clears_even_with_checks_off(app, tmp_path, monkeypatch):
+    up, _ = _controller(app, tmp_path)
+    (tmp_path / f"SignatureExtractor-{VERSION}-setup.exe").write_bytes(b"MZ")
+    monkeypatch.setenv("SE_NO_UPDATE_CHECK", "1")
+    up.startup()
+    assert not list(tmp_path.iterdir()) and not up.checking
+
+
+def test_r186_progress_redrawn_only_on_a_new_percent(app, tmp_path):
+    close_all()
+    up, _ = _controller(app, tmp_path)
+    dlg = up.show(U.parse_release(_rel_json()))
+    dlg.on_download = lambda: None                    # no real download: progress is fed by hand
+    dlg._activate(0)
+    texts = []
+    orig = dlg._set_text
+    dlg._set_text = lambda p: (texts.append(p), orig(p))
+    for done in range(0, 100_001, 64):                # 1563 chunks of a 100 KB file
+        dlg.set_progress(done, 100_000)
+    assert texts == list(range(1, 101))               # 0 % was drawn when the download started
+    assert dlg.fraction >= 0.995                      # the bar follows the percent shown
+    close_all()
+
+
+def test_r187_poll_timer_stops_when_idle(app, tmp_path):
+    up, _ = _controller(app, tmp_path, latest=VERSION)
+    up.check(manual=False)
+    assert up._polling
+    pump(app, until=lambda: not up.checking)
+    pump(app, until=lambda: not up._polling, timeout=3)
+    assert not up._polling and up._threads == 0
+    up.check(manual=False)                            # the next check starts it again
+    assert up._polling
+    pump(app, until=lambda: not up._polling, timeout=5)
+    assert not up._polling
+
+
+def test_r188_check_now_during_the_silent_check_shows_its_result(app, tmp_path):
+    sp = settings(app)
+    up, _ = _controller(app, tmp_path, latest=VERSION)
+    gate = threading.Event()
+    fetch = up.fetcher
+    up.fetcher = lambda url: (gate.wait(5), fetch(url))[1]
+    up.check(manual=False)                            # the silent start-up check, still running …
+    sp._check_now()                                   # … when «Проверить сейчас» is pressed
+    assert up.checking
+    gate.set()
+    pump(app, until=lambda: not up.checking)
+    pump(app, 30)
+    assert sp.update_note == f"Установлена последняя версия ({VERSION})"
+    assert not up._manual_waiting
+    app.close_settings()

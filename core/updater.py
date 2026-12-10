@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
@@ -273,14 +273,49 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _update_path() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+    root = Path(base) if base else Path(tempfile.gettempdir())
+    return root / "Signature Extractor" / "updates"
+
+
 def update_dir() -> Path:
     """Remark 138: the app's own per-user folder (%LOCALAPPDATA%\\Signature Extractor\\updates), not the shared
     temp folder, so nothing else replaces the installer between the checks and its start."""
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-    root = Path(base) if base else Path(tempfile.gettempdir())
-    d = root / "Signature Extractor" / "updates"
+    d = _update_path()
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+INSTALLER_FILE_RE = re.compile(r"^SignatureExtractor-(.+?)-setup\.exe(\..*)?$", re.IGNORECASE)
+
+
+def clear_installed(current: str, dest_dir: Optional[Path] = None) -> List[Path]:
+    """Remark 185: at start-up, downloaded installers (and their ``.part`` / ``.sha256`` / ``.sig`` files) of a
+    version not newer than the running one are deleted — the update has been installed (or is older).  A newer
+    file stays (the update was not installed yet).  Returns the deleted files; the folder is not created."""
+    d = Path(dest_dir) if dest_dir else _update_path()
+    cur = parse_version(current)
+    removed: List[Path] = []
+    if not cur or not d.is_dir():
+        return removed
+    try:
+        names = list(d.iterdir())
+    except OSError:
+        log.debug("clear_installed: OSError caught", exc_info=True)   # remark 81
+        return removed
+    for p in names:
+        m = INSTALLER_FILE_RE.match(p.name)
+        if not m or not p.is_file():
+            continue
+        v = parse_version(m.group(1))
+        if v and cur >= v:
+            _rm(p)
+            if not p.exists():
+                removed.append(p)
+    if removed:
+        log.info("removed %d old update file(s) from %s", len(removed), d)
+    return removed
 
 
 def _clear_old(dest_dir: Path) -> None:

@@ -228,6 +228,7 @@ class UpdateDialog(ContentDialog):
         # remark 46: «Отмена» keeps the normal width of a two-button footer and sits on the right
         self.button_w = (self.width - 2 - 48 - 8) / 2
         self.esc_index = 0
+        self._percent = 0
         self._set_text(0)
         self.render()
         self.on_download()
@@ -238,8 +239,13 @@ class UpdateDialog(ContentDialog):
     def set_progress(self, done: int, total: int):
         if self.closed or not self.downloading:
             return
-        self.fraction = (done / total) if total else 0.0
-        self._set_text(int(round(self.fraction * 100)))
+        fraction = (done / total) if total else 0.0
+        percent = int(round(fraction * 100))
+        if percent == getattr(self, "_percent", None):
+            return                       # remark 186: redrawn only when the whole percent changes
+        self._percent = percent
+        self.fraction = fraction
+        self._set_text(percent)
         if self.widgets:
             self.widgets[0].redraw()     # the text body
         if self._bar is not None:
