@@ -88,7 +88,7 @@ def test_r168_every_dialog_has_its_buttons_as_stops_in_visual_order(app):
                                width=560, check=t("batch.apply_all"), esc_index=2),
          ["CheckRow", f"Button:{t('file_exists.keep_both')}", "Button:Заменить", "Button:Отмена"]),
         (lambda: AboutDialog(app), [f"Link:{t('settings.source_code')}", f"Link:{t('settings.release_notes')}",
-                                    "Link:GNU GPLv3", f"Link:{t('about.third_party')}", f"Button:{t('settings.report_issue')}",
+                                    "Link:GNU GPLv3", f"Link:{t('about.third_party')}", f"Link:{t('common.show_log')}", f"Button:{t('settings.report_issue')}",
                                     "Button:ОК"]),
         (lambda: UpdateDialog(app, "1.1.0", nop, nop, nop, current="1.0.2", notes=["A", "B"],
                               page_url="https://example.org"),

@@ -46,9 +46,10 @@ def test_r178_about_dialog_link_opens_the_file(app, tmp_path, monkeypatch):
     dlg = AboutDialog(app)
     pump(app, 10)
     links = [w for w in dlg.widgets if isinstance(w, Link)]
-    assert [lk.label for lk in links][-1] == "Лицензии сторонних компонентов"
-    assert links[-1].ly > links[-2].ly                          # its own row under «Лицензия GNU GPLv3»
-    links[-1].command()
+    lk = next(lk for lk in links if lk.label == "Лицензии сторонних компонентов")      # remark 196: not the last
+    gpl = next(lk for lk in links if lk.label == "GNU GPLv3")
+    assert lk.ly > gpl.ly                                       # its own row under «Лицензия GNU GPLv3»
+    lk.command()
     assert opened == [str(f)]
     monkeypatch.setattr(type(app), "third_party_licenses_path", staticmethod(lambda: None))
     assert app.open_third_party_licenses() is False             # a source run without the file: nothing opens
