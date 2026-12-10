@@ -42,6 +42,7 @@ class UpdateController:
                  f" ({U.API_ENV})" if self.api_url != U.API_LATEST else "")
         self.dest_dir = None
         self.launcher: Callable = platform_win.launch_installer
+        self.others_running: Callable[[], bool] = platform_win.other_instance_running   # remark 176
         self.signing_key: Optional[bytes] = None     # remark 129: test hook (None = the key built into the app)
         self.quit: Callable[[], None] = app.quit
         self._q: "queue.Queue" = queue.Queue()
@@ -217,6 +218,14 @@ class UpdateController:
 
     def _install(self, path):
         t = self.app.t
+        if self.others_running():
+            # remark 176: another window would stop the silent installer at «close the program» — ask first;
+            # «Повторить» checks again and starts the update (the downloaded file is kept and was verified)
+            log.info("update: another window of the app is open; asking to close it")
+            ContentDialog(self.app, t("update.other_window.title"), t("update.other_window.body"),
+                          [(t("errors.retry"), "primary", lambda: self._install(path)),
+                           (t("common.cancel"), "secondary", None)], width=440, esc_index=1)
+            return
         if self.launcher(path):
             self.quit()
         else:

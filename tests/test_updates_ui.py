@@ -283,6 +283,7 @@ def _controller(app, tmp_path, data=b"MZ" + b"y" * 300_000, sha=None, latest="1.
     up.dest_dir = tmp_path
     calls = {"launch": [], "quit": 0}
     up.launcher = lambda p: calls["launch"].append(p) or True
+    up.others_running = lambda: False
 
     def q():
         calls["quit"] += 1
@@ -461,4 +462,49 @@ def test_r188_check_now_during_the_silent_check_shows_its_result(app, tmp_path):
     pump(app, 30)
     assert sp.update_note == f"Установлена последняя версия ({VERSION})"
     assert not up._manual_waiting
+    app.close_settings()
+
+
+# ================================================================== 176: another window open during an update
+def test_r176_update_waits_while_another_window_is_open(app, tmp_path):
+    settings(app)
+    up, calls = _controller(app, tmp_path)
+    others = [True]
+    up.others_running = lambda: others[0]
+    app.check_for_updates(manual=True)
+    pump(app, until=lambda: popups().current is not None and hasattr(popups().current, "downloading"))
+    popups().current._activate(0)                                     # «Скачать»
+    pump(app, until=lambda: popups().current is not None and not hasattr(popups().current, "downloading"),
+         timeout=20)
+    dlg = popups().current
+    assert dlg.title == "Закройте другие окна программы"
+    assert "".join(s for ln in dlg.lines for s, _ in ln) == (
+        "Программа открыта ещё в одном окне. Закройте его и нажмите «Повторить» — обновление установится, "
+        "и программа запустится снова.")
+    assert [(b[0], b[1]) for b in dlg.buttons_spec] == [("Повторить", "primary"), ("Отмена", "secondary")]
+    assert calls["launch"] == [] and calls["quit"] == 0              # this window stays, nothing started
+    dlg._activate(0)                                                  # still open: asked again
+    pump(app, 10)
+    assert popups().current is not None and popups().current.title == "Закройте другие окна программы"
+    assert calls["launch"] == []
+    others[0] = False                                                 # the other window was closed
+    popups().current._activate(0)
+    pump(app, until=lambda: calls["quit"], timeout=10)
+    assert len(calls["launch"]) == 1 and calls["launch"][0].exists() and calls["quit"] == 1
+    close_all()
+    app.close_settings()
+
+
+def test_r176_cancel_keeps_the_app_and_other_instance_check_is_safe(app, tmp_path, monkeypatch):
+    from ui import platform_win
+    settings(app)
+    up, calls = _controller(app, tmp_path)
+    up.others_running = lambda: True
+    up._install(tmp_path / "x.exe")
+    pump(app, 10)
+    dlg = popups().current
+    dlg._activate(1)                                                  # «Отмена»
+    pump(app, 10)
+    assert popups().current is None and calls == {"launch": [], "quit": 0}
+    assert platform_win.other_instance_running() is False            # outside Windows: never blocks
     app.close_settings()

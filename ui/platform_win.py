@@ -153,6 +153,30 @@ def release_instance_mutex() -> None:
     _mutex_handle = None
 
 
+def other_instance_running(name: str = INSTANCE_MUTEX) -> bool:
+    """Remark 176: is the app open in another window?  The silent installer (/CLOSEAPPLICATIONS) would stop
+    at its own «close the program» question, so the update is not started while one is.  Our own handle is
+    closed for a moment: if the named mutex still exists, another process holds it.  Outside Windows: False."""
+    if not IS_WIN:
+        return False
+    had = bool(_mutex_handle)
+    release_instance_mutex()
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenMutexW.restype = ctypes.c_void_p
+        h = k32.OpenMutexW(0x00100000, False, name)        # SYNCHRONIZE
+        if h:
+            k32.CloseHandle(ctypes.c_void_p(h))
+        return bool(h)
+    except Exception:
+        log.warning("other_instance_running: Exception caught", exc_info=True)
+        return False
+    finally:
+        if had:
+            acquire_instance_mutex(name)
+
+
 def installer_command(path) -> list:
     """Command line of the downloaded update installer (D5: /SILENT, progress window only)."""
     return [str(path), *INSTALLER_UPDATE_ARGS]

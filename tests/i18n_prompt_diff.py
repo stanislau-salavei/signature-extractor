@@ -60,6 +60,8 @@ ADDED = {
     "import.no_photos",
     # (191) which files of a failed save were written anyway
     "errors.save.partial",
+    # (176) the update waits while the app is open in another window
+    "update.other_window.title", "update.other_window.body",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}
