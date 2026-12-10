@@ -350,8 +350,9 @@ def test_r151_help_log_card_names_the_button_and_the_file():
     r = rows_r8()
     assert r["help.start.log"][2:4] == ["Журнал ошибок", "Error log"]
     ru, en = r["help.start.log_text"][2:4]
-    assert "«Показать журнал»" in ru and "signature_extractor.log" in ru and "«Сообщить о проблеме»" in ru
-    assert "Show log" in en and "signature_extractor.log" in en and "Report an issue" in en
+    assert "«Показать журнал»" in ru and "signature_extractor_….log" in ru and "«Сообщить о проблеме»" in ru
+    assert "у каждого окна программы свой файл" in ru and "each app window has its own file" in en     # remark 177
+    assert "Show log" in en and "signature_extractor_….log" in en and "Report an issue" in en
     assert r["common.show_log"][2:4] == ["Показать журнал", "Show log"]
 
 

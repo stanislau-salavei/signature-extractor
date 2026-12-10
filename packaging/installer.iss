@@ -354,7 +354,7 @@ end;
 
 { All the program's data in the user profile (core/settings.py, core/logs.py, core/updater.py): settings.json
   (preferences, own size templates and colours), its temporary copies, the copies of a damaged settings file
-  (settings.broken-*.json, remark 128), the log with its backups and downloaded
+  (settings.broken-*.json, remark 128), the logs with their backups (one per window since remark 177) and downloaded
   updates.  Only these files: anything else in the folder (e.g. signatures saved there by the user) stays, and the
   folder itself is removed only when it is empty.  The folders with exported signatures are never touched. }
 procedure RemoveAppData;
@@ -365,7 +365,7 @@ begin
   DeleteFile(Dir + '\settings.json');
   DeleteFile(Dir + '\settings.lock');   { remark 144: left only if a window crashed while saving }
   DelTree(Dir + '\settings_*.tmp', False, True, False);
-  DelTree(Dir + '\signature_extractor.log*', False, True, False);
+  DelTree(Dir + '\signature_extractor*.log*', False, True, False);   { remark 177: a log per window }
   { remark 149: the copies of a damaged settings file kept by remark 128 }
   DelTree(Dir + '\settings.broken-*.json', False, True, False);
   if RemoveDir(Dir) then

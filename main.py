@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     from core.logs import setup_logging
-    path = setup_logging()                    # remark 81: %APPDATA%\Signature Extractor\signature_extractor.log
+    path = setup_logging()                    # remarks 81, 177: this window's own log in %APPDATA%\Signature Extractor
     log = logging.getLogger("main")
     log.info("start, log %s", path)
     from ui.app import App

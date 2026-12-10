@@ -194,7 +194,7 @@ def test_iss_uninstall_remove_settings():
     body = code.split("procedure RemoveAppData;", 1)[1].split("\nend;", 1)[0]
     assert f"{{userappdata}}\\{S.APP_DIR_NAME}'" in body
     assert "'\\settings.json'" in body and "settings_*.tmp" in body                  # core/settings.Settings.save
-    assert f"'\\{L.LOG_NAME}*'" in body                                              # log + .1 … .3 backups
+    assert f"'\\{L.LOG_GLOB}'" in body                                               # remark 177: every window's log + backups
     assert "'\\settings.broken-*.json'" in body                                      # remark 149 (copies of remark 128)
     assert "DeleteFile(Dir + '\\settings.lock')" in body                                 # remark 144
     # core/updater.update_dir (remark 138) and the temp folder older versions downloaded to

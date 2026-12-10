@@ -577,8 +577,8 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
         ContentDialog(self, title, body, buttons, width=width, esc_index=1 if (retry and on_cancel) else None)
 
     def show_log_file(self) -> bool:
-        """Remark 151: Explorer with signature_extractor.log selected (written out first; its folder if there
-        is no log yet)."""
+        """Remark 151: Explorer with this window's log selected (remark 177; written out first; its folder if
+        there is no log yet)."""
         for h in logging.getLogger().handlers:
             try:
                 h.flush()

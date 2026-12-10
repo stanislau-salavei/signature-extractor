@@ -69,7 +69,7 @@ main.py ─► ui.app.App (window, pages, dialogs)      ◄─ Tk main thread on
 | `worker.py` | `Worker`, see above |
 | `settings.py` | `%APPDATA%\Signature Extractor\settings.json`: defaults, atomic write, recovery of a damaged file (128), several windows: each writes only its changed keys into the re-read file under `settings.lock` (144) |
 | `i18n.py` | the RU/EN text table and Russian plurals |
-| `logs.py` | the rotating log file `signature_extractor.log` (81) |
+| `logs.py` | the rotating log file, one per window: `signature_extractor_<date>_<time>_<pid>.log` (81, 177) |
 | `updater.py` | update check, download, SHA-256 and signature check (stage 5, 129, 138) |
 | `signing.py` | Ed25519 verification in pure Python and the built-in public key (129); the signed payload includes the version (145) |
 | `release_notes.py` | the «What's changed» list of a release for the update dialog (124) |

@@ -124,7 +124,7 @@ def test_processing_failure_is_not_a_damaged_file(app, monkeypatch):
     dlg._activate(0)
     pump(app, 5)
     assert current_dialog() is None
-    assert shown and shown[0].name in ("signature_extractor.log", "Signature Extractor")
+    assert shown and (shown[0].name.startswith("signature_extractor") or shown[0].name == "Signature Extractor")
     _close()
 
 

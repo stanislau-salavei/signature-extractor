@@ -23,7 +23,8 @@ def test_r81_log_file_rotating_and_written(tmp_path):
              {n: logging.getLogger(n).level for n in L.OWN})
     try:
         path = L.setup_logging(tmp_path)
-        assert path == tmp_path / "signature_extractor.log"
+        assert path.parent == tmp_path and L._LOG_RE.match(path.name) and path.name != L.LOG_NAME   # remark 177
+        assert L.log_path() == path
         h = [x for x in root.handlers if isinstance(x, RotatingFileHandler)]
         assert len(h) == 1 and h[0].maxBytes == 1_000_000 and h[0].backupCount == 3
         from core import i18n
