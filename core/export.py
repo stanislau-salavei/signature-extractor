@@ -920,11 +920,15 @@ def build_outputs(job: ExportJob, outline: Optional[TracedOutline] = None,
 
 class SaveFailed(OSError):
     """Remark 131: why a file could not be written — ``kind`` is "busy" (the file is open in another program),
-    "no_space" (the disk is full) or "no_access" (the folder can't be written); ``path`` = the file."""
+    "no_space" (the disk is full) or "no_access" (the folder can't be written); ``path`` = the file.
+    Remark 191: ``saved`` = the files of this save that were written anyway (only when the error came while
+    the finished temp files were being moved over the targets), ``not_saved`` = the others."""
 
     def __init__(self, kind: str, path: Path, cause: OSError):
         super().__init__(cause.errno, f"{kind}: {cause}")
         self.kind, self.path, self.cause = kind, Path(path), cause
+        self.saved: List[Path] = []
+        self.not_saved: List[Path] = []
 
 
 _DISK_FULL_WINERRORS = (39, 112)         # ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
@@ -946,32 +950,95 @@ def classify_save_error(exc: OSError, stage: str, path: Path) -> SaveFailed:
     return SaveFailed("no_access", path, exc)
 
 
+TEMP_SUFFIX = ".tmp"
+_TEMP_RE = re.compile(r"^\..+\.(png|svg|dxf)\.tmp$", re.IGNORECASE)
+TEMP_LEFTOVER_AGE_S = 60.0          # a younger temp file may belong to a save running in another window
+
+
+def _temp_path(folder: Path, base: str, fmt: str) -> Path:
+    return folder / f".{base}.{fmt.lower()}{TEMP_SUFFIX}"
+
+
+def _hide(path: Path) -> None:
+    """Remark 191: the leading dot hides a temp file on Linux / macOS; on Windows set the hidden attribute."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        if not ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x2):      # FILE_ATTRIBUTE_HIDDEN
+            log.debug("could not hide %s", path)
+    except Exception:
+        log.debug("could not hide %s", path, exc_info=True)
+
+
+def _remove(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        log.warning("could not remove temp file %s", path)
+
+
+def clean_temp_leftovers(folder: Path, now: Optional[float] = None) -> int:
+    """Remark 191: remove this program's temp files («.name.png.tmp» …) that an earlier save left behind
+    (a crash or power loss between writing and moving).  Files younger than a minute are kept."""
+    import time
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return 0
+    for e in entries:
+        if not _TEMP_RE.match(e.name):
+            continue
+        try:
+            if not e.is_file(follow_symlinks=False) or now - e.stat(follow_symlinks=False).st_mtime < TEMP_LEFTOVER_AGE_S:
+                continue
+            os.unlink(e.path)
+            removed += 1
+        except OSError:
+            log.warning("could not remove leftover temp file %s", e.path)
+    if removed:
+        log.info("removed %d leftover temp file(s) in %s", removed, folder)
+    return removed
+
+
 def write_outputs(folder: Path, base: str, outputs: dict) -> List[Path]:
-    """Atomic-ish write: temp file in the same folder, then os.replace.  Errors are :class:`SaveFailed`."""
+    """Remark 191: all formats are written to hidden temp files in the same folder first, and only when all
+    of them are complete are they moved over the targets (``os.replace``, in PNG / SVG / DXF order) — so a
+    full disk or a missing folder never leaves a mix of new and old files.  Errors are :class:`SaveFailed`;
+    one that comes while moving says which files were already replaced (``saved``).  Leftover temp files
+    of an earlier, interrupted save are removed first."""
     folder = Path(folder)
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise classify_save_error(exc, "folder", folder) from exc
-    written = []
-    for fmt in ALL_FORMATS:
-        if fmt not in outputs:
-            continue
-        target = folder / f"{base}.{fmt.lower()}"
-        tmp = folder / f".{base}.{fmt.lower()}.tmp"
-        try:
-            stage = "write"
-            with open(tmp, "wb") as f:
-                f.write(outputs[fmt])
-            stage = "replace"
-            os.replace(tmp, target)
-        except OSError as exc:
-            raise classify_save_error(exc, stage, target) from exc
-        finally:
-            if tmp.exists():
-                try:
-                    tmp.unlink()
-                except OSError:
-                    log.warning("could not remove temp file %s", tmp)
-        written.append(target)
-    return written
+    clean_temp_leftovers(folder)
+    fmts = [f for f in ALL_FORMATS if f in outputs]
+    targets = [folder / f"{base}.{f.lower()}" for f in fmts]
+    temps = [_temp_path(folder, base, f) for f in fmts]
+    try:
+        for fmt, target, tmp in zip(fmts, targets, temps, strict=True):
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(outputs[fmt])
+            except OSError as exc:
+                err = classify_save_error(exc, "write", target)
+                err.not_saved = list(targets)
+                raise err from exc
+            _hide(tmp)
+        written: List[Path] = []
+        for target, tmp in zip(targets, temps, strict=True):
+            try:
+                os.replace(tmp, target)
+            except OSError as exc:
+                err = classify_save_error(exc, "replace", target)
+                err.saved, err.not_saved = list(written), targets[len(written):]
+                raise err from exc
+            written.append(target)
+        return written
+    finally:
+        for tmp in temps:
+            _remove(tmp)

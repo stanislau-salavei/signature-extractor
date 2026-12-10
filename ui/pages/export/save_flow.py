@@ -301,12 +301,18 @@ class SaveFlowMixin:
         t = self.app.t
         kind = getattr(exc, "kind", None)
         if kind == "busy":
-            return t("errors.save.busy", file=exc.path.name)
-        if kind == "no_space":
-            return t("errors.save.no_space")
-        if kind == "no_access":
-            return t("errors.save.no_access")
-        return t("errors.save.body")
+            body = t("errors.save.busy", file=exc.path.name)
+        elif kind == "no_space":
+            body = t("errors.save.no_space")
+        elif kind == "no_access":
+            body = t("errors.save.no_access")
+        else:
+            body = t("errors.save.body")
+        saved = getattr(exc, "saved", None)
+        if saved:                      # remark 191: some files of this save were replaced before the error
+            body += " " + t("errors.save.partial", saved=", ".join(p.name for p in saved),
+                            not_saved=", ".join(p.name for p in exc.not_saved))
+        return body
 
     def cancel_batch_save(self):
         """«Отмена» (17) or «Отмена» in 31: stop; «Готово» state with the files really written."""

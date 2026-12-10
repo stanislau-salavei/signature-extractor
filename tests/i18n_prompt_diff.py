@@ -58,6 +58,8 @@ ADDED = {
     "export.preview.no_format",
     # (175) a folder without photos
     "import.no_photos",
+    # (191) which files of a failed save were written anyway
+    "errors.save.partial",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}
