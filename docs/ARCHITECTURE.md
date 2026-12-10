@@ -4,7 +4,7 @@ How Signature Extractor («Извлечение подписи») is built, for 
 [README.md](../README.md) / [README.ru.md](../README.ru.md); how a version is released is in
 [RELEASING.md](RELEASING.md).
 
-The program is a Windows desktop app in Python 3.12: CustomTkinter/Tk for the window, OpenCV + NumPy + Pillow for
+The program is a Windows desktop app in Python 3.13: CustomTkinter/Tk for the window, OpenCV + NumPy + Pillow for
 the image work, pi-heif for HEIC, ezdxf for DXF. Every widget is drawn on Tk canvases in logical pixels
 (`ui/theme.py`, `S(v)` turns them into device pixels), so the UI is the same at 100 / 125 / 150 % scaling.
 Everything runs locally; the only network access is the update check against GitHub Releases.

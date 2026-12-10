@@ -34,7 +34,7 @@ def test_every_action_is_pinned_to_a_commit_with_its_version():
 
 
 def test_exact_python_and_inno_setup():
-    assert re.search(r'python-version:\s*"3\.12\.\d+"', WF)
+    assert re.search(r'python-version:\s*"3\.13\.\d+"', WF)              # remark 180
     assert re.search(r'INNO_VERSION:\s*"6\.\d+\.\d+"', WF)
     assert "choco install innosetup --version $env:INNO_VERSION" in WF
     assert 'throw "Inno Setup' in WF                        # a different compiler fails the build

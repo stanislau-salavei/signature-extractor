@@ -1,4 +1,4 @@
-# Remark 94 (audit D3): exact versions for the Windows build (GitHub Actions, Python 3.12).
+# Remark 94 (audit D3): exact versions for the Windows build (GitHub Actions, Python 3.13 since remark 180).
 # The installer of v1.0 was built with these versions (pi-heif replaces pillow-heif since 1.0.1, remark 99).
 # Remark 133: CI installs packaging/requirements-win.lock (the same versions with SHA-256 hashes, pip --require-hashes),
 # generated from this file; tests/test_build_pins.py checks that both agree.

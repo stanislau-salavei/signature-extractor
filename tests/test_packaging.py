@@ -287,14 +287,14 @@ def test_spec_onedir_icon_no_upx_no_ai():
 # ================================================================== workflow (never publishes)
 def test_workflow_builds_on_windows_and_only_drafts():
     t = WF.read_text(encoding="utf-8")
-    assert "runs-on: windows-latest" in t and "workflow_dispatch:" in t and "pull_request:" in t
+    assert "runs-on: windows-2025" in t and "workflow_dispatch:" in t and "pull_request:" in t   # remark 190: pinned
     assert "python packaging/build.py" in t and "actions/upload-artifact@" in t      # pinned to a commit (remark 133)
     assert "SE_SMOKE_REPORT" in t
     creates = [l for l in t.splitlines() if "gh release" in l]
     assert creates and all("--draft" in l for l in creates if "create" in l)
     assert "gh release edit" not in t and "--draft=false" not in t and "publish" not in t.replace(
         "never publishes", "").replace("Nothing is published", "").replace("presses «Publish»", "").lower()
-    assert "branches: [stage-6]" not in t            # no double runs; pushes only for tags
+    assert "branches: [stage-6]" not in t            # no double runs; pushes: develop (remark 179) and tags
     assert re.search(r"^permissions:\n  contents: read", t, re.M)
 
 
@@ -394,3 +394,45 @@ def test_r148_dependabot_weekly_into_develop():
     assert 'directory: "/packaging"' in eco["pip"]
     build = (ROOT / "packaging" / "requirements-build.txt").read_text(encoding="utf-8")
     assert "-c constraints-win.txt" in build          # Dependabot finds the exact versions through it
+
+
+# ================================================================== 179, 190: CI on develop, hardening
+def _run_blocks(t):
+    """The ``run:`` scripts of the workflow (single line or ``|`` block)."""
+    lines, out, i = t.splitlines(), [], 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)(- )?run: ?(.*)$", lines[i])
+        if m:
+            ind = len(m.group(1)) + (2 if m.group(2) else 0)
+            body = [m.group(3)] if m.group(3) not in ("|", "") else []
+            i += 1
+            while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > ind):
+                body.append(lines[i])
+                i += 1
+            out.append("\n".join(body))
+            continue
+        i += 1
+    return out
+
+
+def test_r179_push_to_develop_tests_and_builds_unsigned():
+    t = WF.read_text(encoding="utf-8")
+    on = t.split("\npermissions:", 1)[0]
+    assert re.search(r"push:\n    branches: \[develop\]", on) and 'tags: ["v*"]' in on
+    # signing and the draft release stay tag-only; the screenshots are skipped on a push
+    assert "if: startsWith(github.ref, 'refs/tags/v')\n        shell: pwsh\n        env:\n          UPDATE_SIGNING_KEY" in t
+    assert t.count("github.event_name != 'push'") == 2
+
+
+def test_r190_no_expression_pasted_into_a_script_and_tcl_retry():
+    t = WF.read_text(encoding="utf-8")
+    blocks = _run_blocks(t)
+    assert len(blocks) >= 10
+    for b in blocks:
+        assert "${{" not in b, b
+    tests = t.split("- name: Tests (the whole suite, remark 146)", 1)[1].split("\n      - name:", 1)[0]
+    assert tests.count("python -m pytest -q -p no:cacheprovider -ra --durations=10") == 2   # one retry only
+    assert 'Select-String -Path $log -Pattern "init\\.tcl" -Quiet' in tests and "::warning title=Tcl init.tcl flake::" in tests
+    assert "exit $code" in tests
+    assert 'Get-ChildItem (Join-Path $env:APPDATA "Signature Extractor") -Filter "signature_extractor*.log"' in t   # 177
+    assert "THIRD_PARTY_LICENSES.txt is not in the build" in t                                                  # 178

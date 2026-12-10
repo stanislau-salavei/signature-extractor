@@ -88,7 +88,7 @@ Use **⋯ › Settings › Report an issue** in the app: it opens a new GitHub i
 
 ## Build from source
 
-Requires Python 3.12 (the version used by CI).
+Requires Python 3.13 (the version used by CI).
 
 ```bash
 pip install -r requirements.txt
@@ -102,7 +102,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q tests
 ```
 
-Installer (Windows x64, Python 3.12, Inno Setup 6.7.1 — the versions CI uses):
+Installer (Windows x64, Python 3.13, Inno Setup 6.7.1 — the versions CI uses):
 
 ```bash
 pip install --require-hashes --no-deps -r packaging/requirements-win.lock

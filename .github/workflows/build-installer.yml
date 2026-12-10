@@ -1,6 +1,6 @@
 # Stage 6: Windows installer build (PyInstaller onedir + Inno Setup) on a GitHub windows runner.
 #
-# * pull request into develop or main / manual run (workflow_dispatch, optional «version» for a test build of
+# * push to develop (remark 179) / pull request into develop or main / manual run (workflow_dispatch, optional «version» for a test build of
 #   another version, e.g. 1.0.1 for the update test repository) → artifact «SignatureExtractor-<ver>-setup»
 #   with the installer and its .sha256.  Nothing is published, nothing is signed (remark 145: only release builds
 #   are signed, so no signed installer ever exists outside a release).
@@ -8,6 +8,9 @@
 #   app installs only signed updates (remark 140).
 # * push of a tag v* (only on the user's command) → the same build plus a DRAFT release with both files and
 #   the approved notes from docs/release_notes/<tag>.md; the user presses «Publish» himself.
+# Remark 190: the runner image is pinned (windows-2025, not windows-latest); no expression value is pasted into a
+# script (values go through env); a test run that fails with the Tcl «init.tcl» flake is repeated once, with a
+# diagnostic.
 name: Build installer
 
 on:
@@ -18,6 +21,7 @@ on:
         required: false
         default: ""
   push:
+    branches: [develop]     # remark 179: every push to develop runs the Windows tests and builds the installer
     tags: ["v*"]
   pull_request:
     branches: [develop, main]
@@ -31,8 +35,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 60     # remark 146: the whole test suite runs first
+    runs-on: windows-2025   # remark 190: a fixed image (windows-latest moves to a new one without notice)
+    timeout-minutes: 75     # remark 146: the whole test suite runs first (remark 190: twice after the Tcl flake)
     outputs:
       version: ${{ steps.build.outputs.version }}
       installer: ${{ steps.build.outputs.installer }}
@@ -45,7 +49,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12.10"     # remark 133: exact version (the one 1.0.2 was built with)
+          python-version: "3.13.17"     # remarks 133, 180: exact version (the last 3.13 with Windows binaries)
           cache: pip
           cache-dependency-path: packaging/requirements-win.lock
 
@@ -63,8 +67,25 @@ jobs:
           python -m pytest -q tests/test_code_quality.py -k "ruff_clean or zip_strict or lazy_imports"
 
       - name: Tests (the whole suite, remark 146)
-        # remark 146: every test, the UI ones too, on Windows (the runner has a desktop session for Tk)
-        run: python -m pytest -q -p no:cacheprovider -ra --durations=10
+        # remark 146: every test, the UI ones too, on Windows (the runner has a desktop session for Tk).
+        # remark 190: Tk sometimes fails to start on the runner with «Can't find a usable init.tcl»; such a run
+        # is repeated once after printing where Python looks for Tcl.  Any other failure fails at once.
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "pytest-1.txt"
+          python -m pytest -q -p no:cacheprovider -ra --durations=10 2>&1 | Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0 -and (Select-String -Path $log -Pattern "init\.tcl" -Quiet)) {
+            Write-Output "::warning title=Tcl init.tcl flake::the tests failed with the Tcl init.tcl error; running them once more"
+            python -c "import sys, os; print('python', sys.version); print('base', sys.base_prefix); print('TCL_LIBRARY', os.environ.get('TCL_LIBRARY')); print('TK_LIBRARY', os.environ.get('TK_LIBRARY'))"
+            $tcl = Join-Path (python -c "import sys; print(sys.base_prefix)") "tcl"
+            Get-ChildItem $tcl -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+            Get-ChildItem $tcl -Recurse -Filter init.tcl -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+            python -c "import tkinter; t = tkinter.Tcl(); print('tcl', t.eval('info patchlevel'), t.eval('info library'))"
+            python -m pytest -q -p no:cacheprovider -ra --durations=10
+            $code = $LASTEXITCODE
+          }
+          exit $code
 
       - name: Inno Setup
         shell: pwsh
@@ -107,9 +128,12 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}                       # remark 190: through env, never pasted into the script
+          VERSION: ${{ steps.build.outputs.version }}
         run: |
-          $want = "v${{ steps.build.outputs.version }}"
-          if ("${{ github.ref_name }}" -ne $want) { throw "tag ${{ github.ref_name }} != $want (core/version.py)" }
+          $want = "v$env:VERSION"
+          if ($env:TAG -ne $want) { throw "tag $env:TAG != $want (core/version.py)" }
 
       - name: Sign the installer (Ed25519, remark 129)
         # remark 145: only a release (tag v*) build is signed, and the signature covers its version.  The private
@@ -120,8 +144,9 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           VERSION: ${{ steps.build.outputs.version }}
+          INSTALLER: ${{ steps.build.outputs.installer }}
         run: |
-          $exe = "dist\${{ steps.build.outputs.installer }}"
+          $exe = "dist\$env:INSTALLER"
           if (-not $env:UPDATE_SIGNING_KEY) {
             Write-Output "::error title=Release not signed::The secret UPDATE_SIGNING_KEY is not set; a release must carry a .sig (remark 140)."
             exit 1
@@ -146,7 +171,8 @@ jobs:
           $p = Start-Process -FilePath "dist\SignatureExtractor\SignatureExtractor.exe" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "the program did not close in 90 s" }
           if (-not (Test-Path $report)) {
-            Get-Content (Join-Path $env:APPDATA "Signature Extractor\signature_extractor.log") -ErrorAction SilentlyContinue
+            # remark 177: a log per window, signature_extractor_<date>_<time>_<pid>.log
+            Get-ChildItem (Join-Path $env:APPDATA "Signature Extractor") -Filter "signature_extractor*.log" -ErrorAction SilentlyContinue | Get-Content
             throw "no smoke report"
           }
           Get-Content $report
@@ -174,6 +200,14 @@ jobs:
           if ($bad.Count -gt 0) { throw "excluded files are in the build" }
           if (-not (Get-ChildItem $int -Recurse -File -Filter "_pi_heif*")) { throw "pi_heif is not in the build" }
 
+      - name: Third-party licences in the build (remark 178)
+        shell: pwsh
+        run: |
+          $f = "dist\SignatureExtractor\_internal\THIRD_PARTY_LICENSES.txt"
+          if (-not (Test-Path $f)) { throw "THIRD_PARTY_LICENSES.txt is not in the build" }
+          "{0}: {1:N0} kB" -f $f, ((Get-Item $f).Length / 1KB)
+          Get-Content $f -TotalCount 40
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: SignatureExtractor-${{ steps.build.outputs.version }}-setup
@@ -186,15 +220,18 @@ jobs:
 
       # real screenshots of the wizard pages and the uninstall dialog (RU and EN) and the uninstall checks of remark 122;
       # never fails the build
+      # (remark 179: not on a push to develop — tests and the installer only)
       - name: Installer screenshots
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+        if: "!startsWith(github.ref, 'refs/tags/v') && github.event_name != 'push'"
         continue-on-error: true
         timeout-minutes: 15
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer_screenshots.ps1 -Setup "dist\${{ steps.build.outputs.installer }}" -OutDir installer-screenshots
+        env:
+          INSTALLER: ${{ steps.build.outputs.installer }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer_screenshots.ps1 -Setup "dist\$env:INSTALLER" -OutDir installer-screenshots
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+        if: "!startsWith(github.ref, 'refs/tags/v') && github.event_name != 'push'"
         continue-on-error: true
         with:
           name: installer-screenshots-${{ steps.build.outputs.version }}
