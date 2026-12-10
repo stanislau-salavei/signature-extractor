@@ -60,6 +60,7 @@ def clean_old_logs(app_dir: Path, keep: int = KEEP_LOGS, current: Optional[Path]
     try:
         entries = list(os.scandir(app_dir))
     except OSError:
+        logging.getLogger(__name__).debug("clean_old_logs: cannot list %s", app_dir, exc_info=True)
         return 0
     for e in entries:
         m = _LOG_RE.match(e.name)
@@ -69,6 +70,7 @@ def clean_old_logs(app_dir: Path, keep: int = KEEP_LOGS, current: Optional[Path]
         try:
             mtime = e.stat(follow_symlinks=False).st_mtime
         except OSError:
+            logging.getLogger(__name__).debug("clean_old_logs: cannot read %s", e.path, exc_info=True)
             continue
         files, newest = groups.get(base, ([], 0.0))
         files.append(e.path)

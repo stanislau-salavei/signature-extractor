@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import time
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -368,9 +369,52 @@ def source_from_result(result) -> ExportSource:
 
 
 # --------------------------------------------------------------------------- PNG
+MAX_PNG_PIXELS = 150_000_000      # remark 174: ~600 MB RGBA while it is made; larger runs out of memory
+PREVIEW_MAX_SIDE = 2048           # remark 174: the preview PNG is never larger than this (screen size)
+
+
+class PngTooLarge(ValueError):
+    """Remark 174: the PNG would have more than :data:`MAX_PNG_PIXELS` pixels; ``args`` = (width, height)."""
+
+
+def png_size_px(geom: Geometry, dpi: float) -> Tuple[int, int]:
+    return mm_to_px(geom.file_w_mm, dpi), mm_to_px(geom.file_h_mm, dpi)
+
+
+def png_fits(geom: Geometry, dpi: float) -> bool:
+    w, h = png_size_px(geom, dpi)
+    return w * h <= MAX_PNG_PIXELS
+
+
+def megapixels(w: int, h: int) -> int:
+    """Whole megapixels for the messages (at least 1)."""
+    return max(1, int(round_half_up(w * h / 1e6)))
+
+
+def lower_png_dpi(geoms: Sequence[Tuple[Optional["ExportSource"], Geometry]], size: Optional[SizeChoice],
+                  dpi: float) -> Optional[int]:
+    """Remark 174: the largest of :data:`DPI_CHOICES` below ``dpi`` at which every PNG of ``geoms`` (source,
+    geometry) fits :data:`MAX_PNG_PIXELS`; None if even the lowest does not."""
+    for d in sorted((d for d in DPI_CHOICES if d < dpi), reverse=True):
+        if all(png_fits(g, effective_png_dpi(s, size, d)) for s, g in geoms):
+            return d
+    return None
+
+
+def preview_png_dpi(geom: Geometry, dpi: float) -> float:
+    """Remark 174: the DPI of the preview PNG — the export DPI, lowered so the longer side is at most
+    :data:`PREVIEW_MAX_SIDE` px (the same image as the file when that is small)."""
+    w, h = png_size_px(geom, dpi)
+    side = max(w, h)
+    return float(dpi) if side <= PREVIEW_MAX_SIDE else float(dpi) * PREVIEW_MAX_SIDE / side
+
+
 def render_png(source: ExportSource, geom: Geometry, rgb: Sequence[int], dpi: float) -> Image.Image:
-    """Transparent RGBA; soft anti-aliased edges (alpha) — PNG only."""
+    """Transparent RGBA; soft anti-aliased edges (alpha) — PNG only.  Remark 174: above
+    :data:`MAX_PNG_PIXELS` raises :class:`PngTooLarge` instead of running out of memory."""
     fw, fh = mm_to_px(geom.file_w_mm, dpi), mm_to_px(geom.file_h_mm, dpi)
+    if fw * fh > MAX_PNG_PIXELS:
+        raise PngTooLarge(fw, fh)
     cw, ch = mm_to_px(geom.content_w_mm, dpi), mm_to_px(geom.content_h_mm, dpi)
     cw, ch = min(cw, fw), min(ch, fh)
     if source.alpha is not None and source.alpha.shape == source.mask.shape:
@@ -982,12 +1026,12 @@ def _remove(path: Path) -> None:
 def clean_temp_leftovers(folder: Path, now: Optional[float] = None) -> int:
     """Remark 191: remove this program's temp files («.name.png.tmp» …) that an earlier save left behind
     (a crash or power loss between writing and moving).  Files younger than a minute are kept."""
-    import time
     now = time.time() if now is None else now
     removed = 0
     try:
         entries = list(os.scandir(folder))
     except OSError:
+        log.debug("clean_temp_leftovers: cannot list %s", folder, exc_info=True)
         return 0
     for e in entries:
         if not _TEMP_RE.match(e.name):

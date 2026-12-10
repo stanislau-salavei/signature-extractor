@@ -91,6 +91,11 @@ class ExportBar(Box):
                       13, "semibold")
 
 
+def _pixels(geom, dpi) -> int:
+    w, h = ex.png_size_px(geom, dpi)
+    return w * h
+
+
 class SaveFlowMixin:
     """«Сохранить», «Готово», «Открыть папку»; batch saving with the «Файл уже существует» questions.
     Mixed into :class:`ui.pages.export_page.ExportPage`."""
@@ -104,13 +109,61 @@ class SaveFlowMixin:
             self.app.open_folder(self.saved[1])
 
     # ------------------------------------------------------------------ save
+    def png_cap_ok(self, fmts) -> bool:
+        """Remark 174: a PNG above :data:`core.export.MAX_PNG_PIXELS` is not made — say so and offer the
+        highest resolution that fits («Сохранить в N DPI» picks it and goes on with the save); if none fits,
+        ask for a smaller size.  True = go on."""
+        if "PNG" not in fmts:
+            return True
+        size = self.size_choice()
+        if self.app.batch is not None:
+            sources = [j.source for j in self.app.batch.items if j.source is not None]
+        else:
+            sources = [self.source] if self.source is not None else []
+        geoms = []
+        for src in sources:
+            try:
+                geoms.append((src, ex.compute_geometry(*src.size_px, src.dpi, size, self.margin_mm)))
+            except ValueError:
+                log.debug("png_cap_ok: no geometry", exc_info=True)
+        big = [(s, g, ex.effective_png_dpi(s, size, self.png_dpi)) for s, g in geoms]
+        big = [(s, g, d) for s, g, d in big if not ex.png_fits(g, d)]
+        if not big:
+            return True
+        s, g, d = max(big, key=lambda b: _pixels(b[1], b[2]))
+        w, h = ex.png_size_px(g, d)
+        lower = ex.lower_png_dpi(geoms, size, self.png_dpi)
+        t = self.app.t
+        cap = ex.MAX_PNG_PIXELS // 1_000_000
+        log.info("png too large: %d x %d px at %s dpi, lower choice %s", w, h, d, lower)
+        if lower is None:                    # the numbers at the lowest resolution («Даже при 300 DPI …»)
+            low = min(ex.DPI_CHOICES)
+            s, g = max(geoms, key=lambda sg: _pixels(sg[1], ex.effective_png_dpi(sg[0], size, low)))
+            w, h = ex.png_size_px(g, ex.effective_png_dpi(s, size, low))
+            ContentDialog(self.app, t("export.png.too_large.title"),
+                          t("export.png.too_large.body_size", w=w, h=h, mp=ex.megapixels(w, h), max=cap),
+                          [(t("common.ok"), "primary", None)], width=460)
+            return False
+
+        def lower_and_save():
+            self.select_dpi(ex.DPI_CHOICES.index(lower))
+            self.layout_all()
+            self.on_save_click()
+        ContentDialog(self.app, t("export.png.too_large.title"),
+                      t("export.png.too_large.body", dpi=ex.dpi_label(d), w=w, h=h, mp=ex.megapixels(w, h), max=cap, lower=lower),
+                      [(t("export.png.too_large.lower", lower=lower), "primary", lower_and_save),
+                       (t("common.cancel"), "secondary", None)], width=460, esc_index=1)
+        return False
+
     def on_save_click(self):
         fmts = self.selected_formats()
         if self.app.batch is not None:
-            if fmts and not self._saving:
+            if fmts and not self._saving and self.png_cap_ok(fmts):
                 self.batch_save_click(fmts)
             return
         if not fmts or not self.source or self._saving:
+            return
+        if not self.png_cap_ok(fmts):
             return
         t = self.app.t
         folder = self.settings.save_folder(t("export.default_folder"))

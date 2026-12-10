@@ -486,7 +486,11 @@ class ExportPage(SaveFlowMixin, Box):
     def tag_text(self, geom):
         if self.tab == "PNG" and self.png_ready(geom):
             eff = self.png_eff_dpi()
-            pw, ph = ex.mm_to_px(geom.file_w_mm, eff), ex.mm_to_px(geom.file_h_mm, eff)
+            pw, ph = ex.png_size_px(geom, eff)
+            if not ex.png_fits(geom, eff):          # remark 174: said at once, before «Сохранить»
+                return self.app.t("export.png.too_large_tag", w=pw, h=ph, max=ex.MAX_PNG_PIXELS // 1_000_000)
+            if not self.model.png_size_known:       # the file's size is still being worked out
+                return None
             return self.app.t("export.file_tag", w=pw, h=ph, size=self.model.png_kb)
         if self.tab in ("SVG", "DXF") and self.outline_ready(geom):
             return self.app.t("export.vector_tag", size=self.wxh(geom.file_w_mm, geom.file_h_mm),
@@ -520,6 +524,15 @@ class ExportPage(SaveFlowMixin, Box):
     def _png_done(self, res):
         self.model.set_png(res)
         self.preview.box.redraw()
+        key = res[0]
+        if self.model.png_file_needed(key):         # remark 174: the full file only for its size (and B10)
+            geom = res[4]
+            self.app.worker.submit("preview_png_file", self.model.png_file_job(self.source, geom, key[1], key[2]),
+                                   self._png_file_done, lambda e: log.error("png file size: %s", e))
+
+    def _png_file_done(self, res):
+        if self.model.set_png_file(res):
+            self.preview.box.redraw()
 
     def _trace_done(self, res):
         self.model.set_trace(res)

@@ -54,16 +54,48 @@ class ExportPreviewModel:
         return self.png[2]
 
     def png_job(self, source, geom, rgb, dpi) -> Callable[[], tuple]:
+        """Remark 174: the preview image at screen size (:func:`core.export.preview_png_dpi`).  When that is
+        the file itself, its size and bytes come with it; otherwise (kb, bytes) are None and
+        :meth:`png_file_job` makes them (only for a PNG within :data:`core.export.MAX_PNG_PIXELS`)."""
         key = self.png_key(source, geom, rgb, dpi)
 
         def render():
-            img = ex.render_png(source, geom, rgb, dpi)
+            pdpi = ex.preview_png_dpi(geom, dpi)
+            img = ex.render_png(source, geom, rgb, pdpi)
+            if pdpi != dpi:
+                return key, img, None, None, geom
             data = ex.png_bytes(img, dpi)
             return key, img, ex.estimate_kb(len(data)), data, geom
         return render
 
+    def png_file_needed(self, key) -> bool:
+        """Remark 174: the preview of ``key`` is shown but the file's size is not known yet."""
+        return bool(self.png_ready(key) and self.png[2] is None and self.png[3] is None
+                    and ex.png_fits(self.png[4], key[2]))
+
+    def png_file_job(self, source, geom, rgb, dpi) -> Callable[[], tuple]:
+        """Remark 174: the full PNG file for the badge size and for «Сохранить» (B10); the large image itself
+        is not kept."""
+        key = self.png_key(source, geom, rgb, dpi)
+
+        def render():
+            data = ex.png_bytes(ex.render_png(source, geom, rgb, dpi), dpi)
+            return key, ex.estimate_kb(len(data)), data
+        return render
+
     def set_png(self, res: tuple) -> None:
         self.png = res
+
+    def set_png_file(self, res: tuple) -> bool:
+        key, kb, data = res
+        if not self.png_ready(key):
+            return False
+        self.png = (self.png[0], self.png[1], kb, data, self.png[4])
+        return True
+
+    @property
+    def png_size_known(self) -> bool:
+        return bool(self.png and self.png[2] is not None)
 
     def png_of_source(self, source) -> bool:
         """Remark 160: a preview PNG of this photo exists (maybe for another geometry / colour) — drawn
@@ -72,7 +104,7 @@ class ExportPreviewModel:
 
     def png_bytes_for(self, source, geom, rgb, dpi) -> Optional[bytes]:
         """B10: the preview PNG file when it was made for exactly this source, geometry, colour and DPI."""
-        if self.png_ready(self.png_key(source, geom, rgb, dpi)) and self.png[4] == geom:
+        if self.png_ready(self.png_key(source, geom, rgb, dpi)) and self.png[4] == geom and self.png[3] is not None:
             return self.png[3]
         return None
 

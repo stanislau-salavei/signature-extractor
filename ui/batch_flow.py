@@ -21,7 +21,7 @@ class BatchFlowMixin:
         for j in self.state.clear_batch():
             self.worker.cancel(f"job:{j.id}")
         # remark 181: a preview trace / PNG of the photos being left stops at once
-        for ch in ("preview_trace", "preview_png", "scan"):
+        for ch in ("preview_trace", "preview_png", "preview_png_file", "scan"):
             self.worker.cancel(ch)
 
     def start_batch(self, batch: Batch):

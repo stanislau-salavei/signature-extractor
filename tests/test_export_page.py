@@ -101,6 +101,7 @@ def test_export_page_uses_effective_dpi_everywhere(settings_app, tmp_path, monke
     geom = page.geometry_safe()
     monkeypatch.setattr(page, "png_ready", lambda g: True)
     monkeypatch.setattr(type(page.model), "png_kb", property(lambda m: 12))
+    monkeypatch.setattr(type(page.model), "png_size_known", property(lambda m: True))
     w, h = ex.mm_to_px(geom.file_w_mm, eff), ex.mm_to_px(geom.file_h_mm, eff)
     assert page.tag_text(geom) == settings_app.t("export.file_tag", w=w, h=h, size=12)
     assert page._png_key(geom) == page.model.png_key(page.source, geom, tuple(page.current_rgb()), eff)
