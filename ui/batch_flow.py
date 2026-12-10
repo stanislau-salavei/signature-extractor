@@ -92,6 +92,32 @@ class BatchFlowMixin:
         if self.batch is not None:
             self.on_batch_changed()
 
+    def dismiss_doubts(self):
+        """Remark 198: «Всё в порядке» — the selected photo's doubts no longer count (batch or one photo)."""
+        job = self.job
+        if job is None or self.saving or not job.dismiss_doubts():
+            return
+        log.info("doubts dismissed for %s: %s", job.name, ", ".join(job.doubts))
+        if self.batch is not None:
+            self.batch.note_attention()
+            self.on_batch_changed()
+        elif self.page == "process" and self.process_page:
+            self.process_page.on_batch_changed()
+        self.kbd_focus_after_dismiss()
+
+    def kbd_focus_after_dismiss(self):
+        """Remark 198: the focused «Всё в порядке» disappears — keyboard focus goes to «Следующий файл» if it
+        is still shown (more photos to look at), else nowhere (as after a screen change)."""
+        pp = self.process_page
+        km = getattr(self, "kbd_focus", None)
+        if pp is None or km is None or km.current is None or km.current[0] is not pp.warn_bar.dismiss:
+            return
+        nxt = pp.warn_bar.action
+        if pp.warn_bar.visible and nxt is not None and nxt.visible and nxt.focus_parts():
+            km.focus((nxt, nxt.focus_parts()[0]), ring=km.visible)
+        else:
+            km.reset()
+
     def show_next_attention(self):
         if self.batch is not None:
             i = self.batch.next_attention()

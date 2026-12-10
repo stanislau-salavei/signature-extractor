@@ -69,6 +69,8 @@ ADDED = {
     "about.third_party",
     # (193) the busy page while a folder is listed; a folder that cannot be opened
     "import.scan_title", "import.scan_sub", "import.folder_denied", "import.folder_failed",
+    # (198) «Всё в порядке» and «Следующий файл» in the yellow card
+    "batch.doubt_ok", "batch.next_file",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

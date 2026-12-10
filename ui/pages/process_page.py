@@ -427,7 +427,7 @@ class ProcessPage(Box):
         self.meta = ""
         # stage 4 (batch)
         self.skip_bar = InfoBar(self, app, "info", link=app.show_skipped_list, close=app.close_skipped_bar)
-        self.warn_bar = InfoBar(self, app, "warn", action=app.show_next_attention)
+        self.warn_bar = InfoBar(self, app, "warn", action=app.show_next_attention, dismiss=app.dismiss_doubts)
         self.ok_bar = InfoBar(self, app, "ok")
         self.strip = PhotoStrip(self, app, on_select=app.select_photo, on_add=app.add_photos_dialog,
                                 on_remove=app.ask_remove_photo)
@@ -613,6 +613,8 @@ class ProcessPage(Box):
         # remark 89: in every «Требует внимания» case the reason is the second line (one line per reason)
         # INSIDE the yellow card, like the card of remark 74; no reason bar above the preview (40), no ⚠ line
         reason = attention_reason(self.app.t, job)
+        # remark 198: «Всё в порядке» only for a photo whose result is doubtful (not «signature not found»)
+        ok_text = self.app.t("batch.doubt_ok") if job is not None and job.status == "doubt" and not job.busy else ""
         if b is not None and job is not None:
             t, tn = self.app.t, self.app.tn
             if b.skipped_large and not b.skipped_closed:
@@ -626,7 +628,7 @@ class ProcessPage(Box):
                 n = len(b.attention())
                 # remark 89: the selected photo's reason is the second line; remark 90: without a reason of its
                 # own there is no second line (no «Поправьте их или уберите из пакета…»)
-                self.warn_bar.set(tn("batch.attention_bar", n), reason, action=t("common.show"))
+                self.warn_bar.set(tn("batch.attention_bar", n), reason, action=t("batch.next_file"), dismiss=ok_text)
                 bars.append(self.warn_bar)
             else:
                 self.warn_bar.hide()
@@ -639,16 +641,17 @@ class ProcessPage(Box):
             by = col_h - STRIP_H
             self.strip.layout(24, by, lw)
             for bar in reversed(bars):
-                by -= 8 + bar.height()
+                by -= 8 + bar.height(lw)
                 bar.layout(24, by, lw)
             self.meta_y = by - 8 - 12
         elif job is not None and reason:
-            # remarks 70 / 74 / 77 / 89: one photo (no strip) — the yellow card «Требует внимания» (no «Показать»)
-            # under the image, where the batch shows its bar, with the reason(s) inside
+            # remarks 70 / 74 / 77 / 89: one photo (no strip) — the yellow card «Требует внимания» (no «Следующий
+            # файл») under the image, where the batch shows its bar, with the reason(s) inside; remark 198: with
+            # «Всё в порядке» for a doubt
             for wd in (self.skip_bar, self.ok_bar, self.strip):
                 wd.hide()
-            self.warn_bar.set(self.app.t("batch.attention"), reason, action="")
-            by = col_h - self.warn_bar.height()
+            self.warn_bar.set(self.app.t("batch.attention"), reason, action="", dismiss=ok_text)
+            by = col_h - self.warn_bar.height(lw)
             self.warn_bar.layout(24, by, lw)
             self.meta_y = by - 8 - 12
         else:

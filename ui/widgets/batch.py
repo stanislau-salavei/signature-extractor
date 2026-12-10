@@ -22,18 +22,28 @@ log = logging.getLogger(__name__)
 class InfoBar(Box):
     """Win11 InfoBar.  kind: warn (38–41, yellow, no ×), ok (42, green, no ×), info (46, card colours,
     «Подробнее» + ×).  Remark 89: the message may have several lines («\\n»), one per reason, all inside the
-    card; an elided line shows the full message in a tooltip."""
+    card; an elided line shows the full message in a tooltip.  Remark 198: a second, optional button left of the
+    action («Всё в порядке» before «Следующий файл», 8 px apart); a reason that does not fit next to the buttons
+    wraps at a word (only then), so the card grows by a line instead of cutting the text."""
 
     FILL = {"warn": ("warn_bg", "warn_stroke"), "ok": ("ok_bg", "ok_stroke"), "info": ("card", "card_stroke")}
     LINE = 16.9
 
+    BUTTON_GAP = 8          # remark 198: between «Всё в порядке» and «Следующий файл»
+
     def __init__(self, master, app, kind: str, action: Optional[Callable] = None,
-                 link: Optional[Callable] = None, close: Optional[Callable] = None):
+                 link: Optional[Callable] = None, close: Optional[Callable] = None,
+                 dismiss: Optional[Callable] = None):
         super().__init__(master, bg="bg")
         self.app, self.kind = app, kind
         self.title, self.msg = "", ""
         self._text_right = 0.0
         bg = self.FILL[kind][0]
+        # remark 198: made before the action button, so Tab reaches «Всё в порядке» first (left to right)
+        self.dismiss = Button(self, "", bg=bg, pad=12, command=dismiss) if dismiss else None
+        if self.dismiss:
+            self.dismiss.font_px, self.dismiss.weight = 13, "semibold"
+        self._dismiss_text = ""
         self.action = Button(self, "", bg=bg, pad=12, command=action) if action else None
         if self.action:
             self.action.font_px, self.action.weight = 13, "semibold"
@@ -50,9 +60,53 @@ class InfoBar(Box):
     def _room(self) -> float:
         return max(10.0, self._text_right - 49)
 
+    def _buttons(self) -> list:
+        """The visible buttons, left to right, with their widths."""
+        out = []
+        if self.dismiss and self._dismiss_text:
+            out.append((self.dismiss, self.dismiss.natural_width()))
+        if self.action and self._action_text:
+            out.append((self.action, self.action.natural_width()))
+        return out
+
+    def _right_for(self, w: float) -> float:
+        """Where the text must end in a card ``w`` wide (the × button, the buttons and the link are right)."""
+        right = w - 1 - 8
+        if self.close:
+            right -= 32 + 12
+        btns = self._buttons()
+        if btns:
+            right -= sum(bw for _b, bw in btns) + self.BUTTON_GAP * (len(btns) - 1) + 12
+        if self.link:
+            right -= self.link.natural_width() + 16 + 12
+        return right
+
+    def display_lines(self, w: Optional[float] = None) -> list:
+        """Remark 198: the reason lines as drawn — a line too long for the room wraps at a word."""
+        lines = self.lines()
+        width = w if w is not None else self.lw
+        if not lines or not width:
+            return lines
+        room = max(10.0, self._right_for(width) - 49)
+        out = []
+        for ln in lines:
+            if text_width(ln, 12.5) <= room:
+                out.append(ln)
+                continue
+            cur = ""
+            for word in ln.split(" "):
+                cand = word if not cur else cur + " " + word
+                if cur and text_width(cand, 12.5) > room:
+                    out.append(cur)
+                    cur = word
+                else:
+                    cur = cand
+            out.append(cur)
+        return out
+
     def elided(self) -> bool:
         room = self._room()
-        return any(text_width(ln, 12.5) > room for ln in self.lines())
+        return any(text_width(ln, 12.5) > room for ln in self.display_lines())
 
     def _tip(self):
         if self.elided():
@@ -61,16 +115,20 @@ class InfoBar(Box):
     def _untip(self):
         Tooltip.cancel(self)
 
-    def set(self, title: str, msg: str = "", action: str = "", link: str = "") -> None:
+    def set(self, title: str, msg: str = "", action: str = "", link: str = "", dismiss: str = "") -> None:
         self.title, self.msg = title, msg
         self._action_text = action
+        self._dismiss_text = dismiss
         if self.action:
             self.action.set_text(action)
+        if self.dismiss:
+            self.dismiss.set_text(dismiss)
         if self.link:
             self.link.set_text(link)
 
-    def height(self) -> float:
-        n = len(self.lines())
+    def height(self, w: Optional[float] = None) -> float:
+        """``w`` (remark 198): the card width the reasons are wrapped for (default: the current one)."""
+        n = len(self.display_lines(w))
         if n:
             return 54.8 + self.LINE * (n - 1)   # padding 8 + 1 + title 16.9 + 1 + n × 16.9 + 1 + 8 + borders
         if self.close:
@@ -78,18 +136,23 @@ class InfoBar(Box):
         return 48.0               # min-height (42)
 
     def layout(self, x, y, w):
-        h = self.height()
+        h = self.height(w)
         self.geom(x, y, w, h)
         right = w - 1 - 8
         if self.close:
             self.close.geom(right - 32, (h - 32) / 2, 32, 32)
             right -= 32 + 12
         if self.action and not self._action_text:
-            self.action.hide()          # remark 70: one photo — the bar without «Показать»
-        elif self.action:
-            bw = self.action.natural_width()
-            self.action.geom(right - bw, (h - 32) / 2, bw, 32)
-            right -= bw + 12
+            self.action.hide()          # remark 70: one photo — the bar without «Следующий файл»
+        if self.dismiss and not self._dismiss_text:
+            self.dismiss.hide()         # remark 198: only for a photo with doubts
+        btns = self._buttons()
+        if btns:
+            bx = right - sum(bw for _b, bw in btns) - self.BUTTON_GAP * (len(btns) - 1)
+            for b, bw in btns:
+                b.geom(bx, (h - 32) / 2, bw, 32)
+                bx += bw + self.BUTTON_GAP
+            right = right - sum(bw for _b, bw in btns) - self.BUTTON_GAP * (len(btns) - 1) - 12
         if self.link:
             lw = self.link.natural_width()
             self.link.geom(right - 8 - lw, (h - 16) / 2, lw, 16)
@@ -112,6 +175,7 @@ class InfoBar(Box):
             self.put_cached(17, ic, ("ibinfo", Theme.c("accent"), Theme.mode),
                             lambda: _info_icon(Theme.c("accent"), Theme.c("on_accent")))
         room = self._room()
+        lines = self.display_lines(w)
         if lines:
             self.text(49, 1 + 8 + 1 + 8.45, elide(self.title, room, 13, "semibold"), 13, "semibold")
             for i, ln in enumerate(lines):

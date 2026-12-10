@@ -66,6 +66,7 @@ class Job:
         self._source = None         # ExportSource, or ex.PackedSource while unloaded (remark 184)
         self.stroke_count = 0
         self.doubts: Tuple[str, ...] = ()   # remark 48: why the result looks doubtful (export stays open)
+        self.doubts_ok_version: Optional[int] = None   # remark 198: «Всё в порядке» pressed at this version
         self.size_mm: Tuple[float, float] = (0.0, 0.0)
         self.has_dpi = True
         self.thumb: Optional[Image.Image] = None
@@ -123,7 +124,23 @@ class Job:
             return "pending"
         if self.stroke_count == 0:
             return "attention"
-        return "doubt" if self.doubts else "ready"
+        if self.doubts and self.doubts_ok_version != self.version:
+            return "doubt"
+        return "ready"       # remark 198: doubts dismissed with «Всё в порядке» until the photo changes
+
+    @property
+    def doubts_dismissed(self) -> bool:
+        """Remark 198: the doubts of the current version were dismissed with «Всё в порядке»."""
+        return bool(self.doubts) and self.processed and self.doubts_ok_version == self.version
+
+    def dismiss_doubts(self) -> bool:
+        """Remark 198: «Всё в порядке» — this photo's doubts no longer count (mark, counter, «Следующий файл»,
+        green bar) until its settings or edits change (a new version is evaluated again).  Only for «doubt»
+        (not for «signature not found»).  True if something changed."""
+        if self.status != "doubt" or self.busy:
+            return False
+        self.doubts_ok_version = self.version
+        return True
 
     @property
     def needs_attention(self) -> bool:
@@ -318,7 +335,8 @@ class Batch:
         return bool(self.items) and not self.busy() and not self.blocking()
 
     def next_attention(self) -> Optional[int]:
-        """«Показать»: the next photo that needs attention after the current one, cyclically."""
+        """«Следующий файл» (remark 198; was «Показать»): the next photo that needs attention after the current
+        one, cyclically (dismissed doubts are skipped)."""
         n = len(self.items)
         for k in range(1, n + 1):
             i = (self.index + k) % n
