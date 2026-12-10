@@ -28,7 +28,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core import export as ex
 
@@ -212,6 +212,7 @@ READ_RETRY_S = 0.25
 LOCK_NAME = "settings.lock"         # remark 144: one window writes at a time
 LOCK_WAIT_S = 2.0
 LOCK_STALE_S = 10.0                 # a lock file left by a crashed window is ignored after this
+SAVE_DEBOUNCE_MS = 300              # remark 192: a burst of changes (arrow repeats) is written once
 
 
 class SettingsManager:
@@ -222,6 +223,8 @@ class SettingsManager:
         self.reset_notice: Optional[Path] = None   # remark 128: copy of a damaged file (the UI tells the user)
         self.read_failed = False        # remark 128: the file exists but couldn't be read — never overwrite it
         self._full_save = True          # remark 144: loading and migrations write the whole file
+        self._defer = None              # remark 192: (after, after_cancel) of the window; None = write at once
+        self._pending = None
         self._load(list(argv) if argv is not None else sys.argv[1:])
         self._full_save = False
         self._base: Dict[str, Any] = copy.deepcopy(self.data)   # remark 144: values as last read / written
@@ -341,7 +344,48 @@ class SettingsManager:
             return
         self.data["default_color"] = "bright_blue"     # (a saved last_export is not read since remark 163)
 
+    def defer_saves(self, after: Callable, after_cancel: Callable) -> None:
+        """Remark 192: from now on a change is written :data:`SAVE_DEBOUNCE_MS` after the last one (Tk's
+        ``after`` / ``after_cancel`` of the window), not at once; :meth:`flush` writes a pending change now
+        (the app calls it when it closes).  A reset still writes at once."""
+        self._defer = (after, after_cancel)
+
+    @property
+    def save_pending(self) -> bool:
+        return self._pending is not None
+
+    def flush(self) -> None:
+        """Remark 192: write a change that is still waiting for its debounce."""
+        if self._pending is None:
+            return
+        self._cancel_pending()
+        self._save_now()
+
+    def _cancel_pending(self) -> None:
+        pending, self._pending = self._pending, None
+        if pending is not None and self._defer is not None:
+            try:
+                self._defer[1](pending)
+            except Exception:
+                log.debug("settings: cancelling the delayed save failed", exc_info=True)
+
+    def _deferred_save(self) -> None:
+        self._pending = None
+        self._save_now()
+
     def _safe_save(self) -> None:
+        if self._defer is not None and not self._full_save:
+            self._cancel_pending()
+            try:
+                self._pending = self._defer[0](SAVE_DEBOUNCE_MS, self._deferred_save)
+                return
+            except Exception:           # the window is gone: write at once
+                log.debug("settings: delayed save not possible, writing now", exc_info=True)
+                self._pending = None
+        self._cancel_pending()
+        self._save_now()
+
+    def _save_now(self) -> None:
         if self.read_failed:            # remark 128: the existing file couldn't be read, so it is not replaced
             log.info("settings not saved: the settings file couldn't be read at start")
             return

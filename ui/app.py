@@ -94,6 +94,7 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
         self.settings.fix_save_folder(self.t("export.default_folder"))      # remark 83
         self.root = _Root()
         self.root.report_callback_exception = tk_callback_error      # remark 81: callback errors go to the log
+        self.settings.defer_saves(self.root.after, self.root.after_cancel)   # remark 192: one write per burst
         gfx.clear_cache()      # PhotoImages belong to one Tk interpreter (several apps in one test run)
         self.root.withdraw()
         Scale.factor = ctk.ScalingTracker.get_widget_scaling(self.root)
@@ -157,7 +158,10 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
         return max(1, self.root.winfo_height()) / Scale.factor
 
     def run(self):
-        self.root.mainloop()
+        try:
+            self.root.mainloop()
+        finally:
+            self.settings.flush()               # remark 192: however the window was closed
 
     def _set_icon(self):
         ico = ROOT_DIR / "assets" / "app.ico"
@@ -459,6 +463,7 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
     def quit(self):
         """Close the app (the update installer has started)."""
         self.save_window_state()
+        self.settings.flush()                   # remark 192: a change still waiting for its debounce
         try:
             self.worker.cancel("process")
         except Exception:

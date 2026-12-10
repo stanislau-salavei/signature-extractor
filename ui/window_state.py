@@ -91,6 +91,7 @@ class WindowStateMixin:
 
     def _close_now(self):
         self.save_window_state()
+        self.settings.flush()                   # remark 192: a change still waiting for its debounce
         try:
             self.worker.cancel("process")
         except Exception:

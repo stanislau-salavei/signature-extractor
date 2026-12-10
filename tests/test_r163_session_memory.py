@@ -59,6 +59,7 @@ def test_r163_old_file_last_export_is_ignored_and_settings_still_override(tmp_pa
         app.settings.set_export_default("dxf_line_mm", 0.2)    # a Settings change mid-run still wins
         pg = _export(app, photo)
         assert pg.dxf_line_mm == 0.2
+        app.settings.flush()                                     # remark 192: writes are debounced
         saved = json.loads((tmp_path / "Signature Extractor" / "settings.json").read_text(encoding="utf-8"))
         assert "last_export" not in saved and saved["dxf_line_mm"] == 0.2
 
