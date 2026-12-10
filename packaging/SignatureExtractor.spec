@@ -14,6 +14,8 @@ datas = [
     (str(ROOT / "assets"), "assets"),            # icons, help pictures, app.ico
     (str(ROOT / "i18n"), "i18n"),                # strings_ru_en.csv
     (str(ROOT / "LICENSE"), "."),                # GNU GPLv3 next to the program files as well
+    # remark 178: licence texts of Python, Tcl/Tk and the bundled libraries (packaging/build.py writes it first)
+    (str(ROOT / "build" / "THIRD_PARTY_LICENSES.txt"), "."),
 ]
 datas += collect_data_files("customtkinter")     # themes (json) and fonts of CustomTkinter
 # remark 104: no C/Cython sources and type stubs of ezdxf (≈ 8.8 MB), only its resources

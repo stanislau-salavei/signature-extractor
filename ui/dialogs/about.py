@@ -1,5 +1,5 @@
-"""Dialog 28 «О программе»: 380 wide; name, version, ©, links (repo, release notes, licence GNU GPLv3);
-footer «Сообщить о проблеме» + «ОК»."""
+"""Dialog 28 «О программе»: 380 wide; name, version, ©, links (repo, release notes, licence GNU GPLv3,
+third-party licences — remark 178); footer «Сообщить о проблеме» + «ОК»."""
 from __future__ import annotations
 
 from core.version import LICENSE_URL, RELEASE_TAG, REPO_URL, VERSION
@@ -7,6 +7,9 @@ from ui.dialogs.content import ContentDialog
 from ui.theme import text_width
 from ui.widgets.base import Box
 from ui.widgets.controls import Link
+
+
+LINK_STEP = 30.1                          # the distance of the link rows (78 → 108.1 → 138.2)
 
 
 class _Meta(Box):
@@ -32,7 +35,7 @@ class AboutDialog(ContentDialog):
         self.cv.bind("<Return>", lambda e: self._activate(1))
 
     def _body_h(self):
-        return 240.4
+        return 240.4 + LINK_STEP          # remark 178: one more link row
 
     def _activate(self, i):
         # «ОК» is the default (Enter) button although it is drawn second
@@ -44,14 +47,16 @@ class AboutDialog(ContentDialog):
         t = app.t
         x, y = self.px + 25, self.py + 1 + 64
         meta = _Meta(self.root, app)
-        meta.geom(x, y, 330, 160)
+        meta.geom(x, y, 330, 160 + LINK_STEP)
         meta.lift()
         self.widgets.append(meta)
         links = [(t("settings.source_code"), REPO_URL, 0, 78),
                  (t("settings.release_notes"), f"{REPO_URL}/releases/tag/{RELEASE_TAG}", 0, 108.1),
-                 ("GNU GPLv3", LICENSE_URL, text_width(t("settings.license"), 12.5) + 5.6, 138.2)]
+                 ("GNU GPLv3", LICENSE_URL, text_width(t("settings.license"), 12.5) + 5.6, 138.2),
+                 (t("about.third_party"), None, 0, 138.2 + LINK_STEP)]          # remark 178: the shipped file
         for label, url, lx, ly in links:
-            lk = Link(self.root, label, 14, "link", bg="dialog", command=lambda u=url: app.open_url(u))
+            cmd = (lambda u=url: app.open_url(u)) if url else app.open_third_party_licenses
+            lk = Link(self.root, label, 14, "link", bg="dialog", command=cmd)
             lk.geom(x + lx, y + ly, lk.natural_width(), 18.2)
             lk.lift()
             self.widgets.append(lk)

@@ -211,6 +211,7 @@ file_exists.body,"43, 44",В папке «{folder}» уже есть файл {f
 file_exists.keep_both,"43, 44",Сохранить с номером,Save with a number,Button; matches the setting option “Add a number”.
 template.save.title,34,Сохранить шаблон,Save template,Dialog 34 title.
 about.version,28,Версия: {version},Version {version},About dialog.
+about.third_party,28,Лицензии сторонних компонентов,Third-party licenses,"Remark 178 (2026-12-10): link in «О программе» under «Лицензия GNU GPLv3»; opens THIRD_PARTY_LICENSES.txt from the program folder (licence texts of Python, Tcl/Tk, OpenCV, libheif and the other bundled libraries, collected at build time)."
 settings.appearance,"27, 36, 37, 49, 51, 52, 56, 64–67",Внешний вид,Appearance,Section header.
 settings.theme,"27, 36, 37, 49, 51, 52, 56, 64–67",Тема,Theme,
 settings.theme.desc,"27, 36, 37, 49, 51, 52, 56, 64–67",Оформление окна приложения,App window appearance,

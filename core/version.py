@@ -11,3 +11,4 @@ REPO_SLUG = "stanislau-salavei/signature-extractor"
 REPO_URL = "https://github.com/" + REPO_SLUG
 API_LATEST = "https://api.github.com/repos/" + REPO_SLUG + "/releases/latest"     # update check (core.updater)
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
+THIRD_PARTY_FILE = "THIRD_PARTY_LICENSES.txt"     # remark 178: made by packaging/third_party.py at build time

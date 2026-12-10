@@ -151,6 +151,8 @@ Type: files; Name: "{autodesktop}\Извлечение подписи.lnk"; Task
 [Files]
 Source: "..\dist\SignatureExtractor\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; remark 178: the third-party licence texts (packaging/third_party.py, written by build.py); «О программе» opens it
+Source: "..\build\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; English left-panel images, loaded by [Code] (not installed)
 Source: "installer\wizard_image_en_*.png"; Flags: dontcopy

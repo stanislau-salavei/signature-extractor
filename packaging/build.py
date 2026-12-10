@@ -126,6 +126,10 @@ def main(argv=None) -> int:
     version = read_version()
     BUILD.mkdir(exist_ok=True)
     (BUILD / "version_info.txt").write_text(version_info_text(version), encoding="utf-8")
+    sys.path.insert(0, str(ROOT / "packaging"))
+    import third_party                       # remark 178: fails the build if a component has no licence text
+    lic = third_party.write(BUILD / third_party.FILE_NAME)
+    print(f"third-party licences: {lic}  {lic.stat().st_size / 1e3:.0f} kB", flush=True)
     if not a.skip_pyinstaller:
         run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
              "--distpath", DIST, "--workpath", BUILD / "pyinstaller", SPEC])

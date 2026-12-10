@@ -88,7 +88,8 @@ def test_r168_every_dialog_has_its_buttons_as_stops_in_visual_order(app):
                                width=560, check=t("batch.apply_all"), esc_index=2),
          ["CheckRow", f"Button:{t('file_exists.keep_both')}", "Button:Заменить", "Button:Отмена"]),
         (lambda: AboutDialog(app), [f"Link:{t('settings.source_code')}", f"Link:{t('settings.release_notes')}",
-                                    "Link:GNU GPLv3", f"Button:{t('settings.report_issue')}", "Button:ОК"]),
+                                    "Link:GNU GPLv3", f"Link:{t('about.third_party')}", f"Button:{t('settings.report_issue')}",
+                                    "Button:ОК"]),
         (lambda: UpdateDialog(app, "1.1.0", nop, nop, nop, current="1.0.2", notes=["A", "B"],
                               page_url="https://example.org"),
          [f"_ExtLink:{t('update.all_changes')}", "Button:Скачать", "Button:Позже"]),
@@ -104,22 +105,21 @@ def test_r168_every_dialog_has_its_buttons_as_stops_in_visual_order(app):
 
 def test_r168_enter_and_space_press_the_focused_button_escape_closes(app):
     got = []
-    t = app.t
     mk = lambda: ContentDialog(app, "Q", "", [("A", "primary", lambda: got.append("A")),
                                               ("B", "secondary", lambda: got.append("B"))], esc_index=None)
-    dlg = _open(app, mk)
+    _open(app, mk)
     assert _name(_tab(app)[0]) == "Button:A"
     assert _name(_tab(app)[0]) == "Button:B"
     w = app.kbd_focus.current[0]
     w.event_generate("<Return>")
     pump(app, 20)
     assert current_dialog() is None and got == ["B"]
-    dlg = _open(app, mk)
+    _open(app, mk)
     _tab(app)
     app.kbd_focus.current[0].event_generate("<space>")
     pump(app, 20)
     assert current_dialog() is None and got == ["B", "A"]
-    dlg = _open(app, mk)
+    _open(app, mk)
     _tab(app)
     app.kbd_focus.current[0].event_generate("<Escape>")
     pump(app, 20)

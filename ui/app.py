@@ -7,7 +7,7 @@ import subprocess
 import sys
 import webbrowser
 from pathlib import Path
-from typing import Sequence
+from typing import Optional, Sequence
 
 import customtkinter as ctk
 
@@ -20,7 +20,7 @@ from core.settings import SettingsManager
 from core.state import AppState
 
 # remark 84: Git tag v1.0 (not v1.0.0); RELEASE_TAG, REPO_URL, LICENSE_URL are used as A.* (about dialog, tests)
-from core.version import LICENSE_URL, RELEASE_TAG, REPO_URL, VERSION  # noqa: F401
+from core.version import LICENSE_URL, RELEASE_TAG, REPO_URL, THIRD_PARTY_FILE, VERSION  # noqa: F401
 from core.worker import BackgroundWorker
 from ui import gfx, platform_win
 from ui.dialogs.about import AboutDialog
@@ -475,6 +475,32 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
             webbrowser.open(url)
         except Exception:
             log.exception("cannot open %s", url)
+
+    @staticmethod
+    def third_party_licenses_path() -> Optional[Path]:
+        """Remark 178: THIRD_PARTY_LICENSES.txt — next to the installed exe, in _internal of the build, or
+        build/ of a source checkout after ``python packaging/third_party.py``; None if there is none."""
+        for p in (Path(sys.executable).parent / THIRD_PARTY_FILE, ROOT_DIR / THIRD_PARTY_FILE,
+                  ROOT_DIR / "build" / THIRD_PARTY_FILE):
+            if p.is_file():
+                return p
+        return None
+
+    def open_third_party_licenses(self) -> bool:
+        """«Лицензии сторонних компонентов» in «О программе» (remark 178): the file in the text editor."""
+        path = self.third_party_licenses_path()
+        if path is None:
+            log.warning("no third-party licence file (a source run without packaging/third_party.py)")
+            return False
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(str(path))  # noqa: S606 — our own file
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+            return True
+        except Exception:
+            log.exception("cannot open %s", path)
+            return False
 
     def open_folder(self, path: Path):
         try:

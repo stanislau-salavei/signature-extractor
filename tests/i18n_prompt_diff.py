@@ -65,6 +65,8 @@ ADDED = {
     # (174) the PNG pixel limit
     "export.png.too_large_tag", "export.png.too_large.title", "export.png.too_large.body",
     "export.png.too_large.lower", "export.png.too_large.body_size",
+    # (178) third-party licences in «О программе»
+    "about.third_party",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

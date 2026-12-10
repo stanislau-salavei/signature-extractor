@@ -29,7 +29,7 @@ def _thin_signature(alpha: int = 225, under=(0, 0, 0)) -> Image.Image:
 
 
 def _length(cl) -> float:
-    return sum(sum(math.dist(a, b) for a, b in zip(p, p[1:])) for p, _ in cl.paths)
+    return sum(sum(math.dist(a, b) for a, b in zip(p, p[1:], strict=False)) for p, _ in cl.paths)
 
 
 def _source(img):
