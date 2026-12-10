@@ -117,20 +117,13 @@ class ScanResult:
 
 def scan_inputs(paths: Sequence[Path]) -> ScanResult:
     """Sort dropped / opened paths into photos, non-photos and files over 50 MB.
-    Folders are expanded (one level, sorted by name), hidden files are ignored."""
+    Folders are expanded with their subfolders (remark 175): the files of a folder sorted by name, then each
+    subfolder in name order; hidden files and folders (a leading dot) are ignored, links to folders are not
+    followed.  Remark 183: for folders it runs in the background worker (``ui/open_flow.py``)."""
     res = ScanResult()
     for p in paths:
         p = Path(p)
-        if p.is_dir():
-            try:
-                children = sorted((c for c in p.iterdir() if c.is_file() and not c.name.startswith(".")),
-                                  key=lambda c: c.name.lower())
-            except OSError:
-                log.warning("cannot list folder %s", p, exc_info=True)
-                continue
-            items = children
-        else:
-            items = [p]
+        items = _folder_files(p) if p.is_dir() else [p]
         for f in items:
             if not is_supported_image(f):
                 res.skipped_other.append(f)
@@ -139,6 +132,35 @@ def scan_inputs(paths: Sequence[Path]) -> ScanResult:
             else:
                 res.photos.append(f)
     return res
+
+
+def _folder_files(folder: Path, check=None) -> List[Path]:
+    """Files of ``folder`` and its subfolders (depth first, name order, no hidden entries, no folder links)."""
+    out: List[Path] = []
+    stack = [folder]
+    while stack:
+        if check is not None:
+            check()
+        d = stack.pop()
+        try:
+            entries = sorted((c for c in d.iterdir() if not c.name.startswith(".")), key=lambda c: c.name.lower())
+        except OSError:
+            log.warning("cannot list folder %s", d, exc_info=True)
+            continue
+        files, dirs = [], []
+        for c in entries:
+            try:
+                if c.is_symlink() and c.is_dir():
+                    continue
+                if c.is_dir():
+                    dirs.append(c)
+                elif c.is_file():
+                    files.append(c)
+            except OSError:
+                log.debug("_folder_files: OSError caught", exc_info=True)   # remark 81
+        out.extend(files)
+        stack.extend(reversed(dirs))      # the first subfolder is listed next
+    return out
 
 
 # EXIF orientation → the turn that shows the photo upright (the table of ImageOps.exif_transpose)

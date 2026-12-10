@@ -34,6 +34,7 @@ CHANGED = {
     # (165) «в миллиметрах» → «в мм» in the grey lines under the number fields
     "settings.margin.desc": "165", "settings.dxf_line.desc": "165", "export.dxf.line.desc": "165",
     "export.svg.line.desc": "165",
+    "help.batch.lead": "175",                 # photos in subfolders are included
 }
 # rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
 # (127–131): see below
@@ -55,6 +56,8 @@ ADDED = {
     "common.show_log", "help.start.log", "help.start.log_text",
     # (162) the preview with no format chosen
     "export.preview.no_format",
+    # (175) a folder without photos
+    "import.no_photos",
 }
 # rows whose note only changed (126): «Яркий синий» is the default colour instead of «Синий»
 NOTE_CHANGED = {"color.blue", "color.bright_blue"}

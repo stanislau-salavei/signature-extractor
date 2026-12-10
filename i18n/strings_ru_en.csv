@@ -48,6 +48,7 @@ import.how_to_link,"01–03, 45, 55",Как подготовить фото по
 import.progress_title,03,Обработка фото,Processing photo,Screen 03 progress label.
 import.progress_sub,03,Отделяем подпись от фона,Removing the background,Screen 03 progress subtitle. Shortened to fit the progress card. Approved 2026-11-15.
 import.too_large,45,Файл слишком большой: {file} — {size} МБ. Максимум 50 МБ,File is too large: {file} ({size} MB). The limit is 50 MB,Mockup: IMG_2001.jpg — 63 МБ. Unit МБ → MB.
+import.no_photos,45,В этой папке нет фото,No photos in this folder,"Remark 175 (2026-12-10): a dropped / chosen folder (subfolders included) has no JPG, PNG, BMP, TIFF, WebP or HEIC files. Same red line on screen 1 as import.too_large. Approved 2026-12-10."
 import.skipped_title,04,Некоторые файлы пропущены,Some files were skipped,Dialog 04 title.
 import.skipped_body,04,"Найдено {photos} фото, остальные {n} файла, не являющиеся фото, пропущены",one: Found {photos} photos. 1 file that isn't a photo was skipped | other: Found {photos} photos. {n} files that aren't photos were skipped,"plural ×2. Russian: «фото» is indeclinable; {n}: one «{n} файл, не являющийся фото, пропущен» / few «{n} файла, не являющиеся фото, пропущены» / many «{n} файлов, не являющихся фото, пропущены». {photos} also needs one/other in English (1 photo / N photos)."
 process.tool.frame,"05–09, 14, 24, 38–42, 46, 53, 57, 62",Рамка области,Crop frame,Toolbar tool and help heading: the box around the detected signature. Consistent with “Frame margin”. Approved 2026-11-15.
@@ -322,7 +323,7 @@ help.process.thickness,24,"«Толщина» задаёт, на сколько 
 help.process.reset,24,«Сбросить» возвращает значения по умолчанию.,Reset restores the default values.,
 help.process.bg,24,Фон предпросмотра,Preview background,
 help.process.bg_text,24,"Переключатель «Шахматка / Белый / Тёмный» меняет только вид предпросмотра, на файл он не влияет. Тонкие линии лучше видно на белом или тёмном фоне.",The Checkerboard / White / Dark switch only changes how the preview looks; it doesn't affect the file. Thin lines are easier to see on a white or dark background.,
-help.batch.lead,25,"Если добавить несколько фото или папку, программа обработает их все одним списком.","If you add several photos or a folder, the app processes them all as one batch.",
+help.batch.lead,25,"Если добавить несколько фото или папку, программа обработает их все одним списком. Фото из вложенных папок тоже добавляются.","If you add several photos or a folder, the app processes them all as one batch. Photos in subfolders are included too.",
 help.batch.strip,25,Лента фото,Photo strip,
 help.batch.strip_text,25,"Под предпросмотром показаны все фото пакета. Щёлкните миниатюру, чтобы открыть фото, или переключайтесь клавишами ← и →. Длинную ленту можно прокручивать колесом мыши или стрелками по краям.","All photos in the batch are shown under the preview. Click a thumbnail to open a photo, or use the ← and → keys. Scroll a long strip with the mouse wheel or the arrows at its ends.",
 help.batch.all,25,Настройки для всех фото,Settings for all photos,

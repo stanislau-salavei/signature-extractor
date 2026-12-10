@@ -62,21 +62,42 @@ class OpenFlowMixin:
 
     def open_paths(self, paths: List[Path]):
         """Open dropped / chosen paths.  A folder or several files make a batch (stage 4), even if only
-        one photo is found; one file is the single-photo flow of stage 3."""
+        one photo is found; one file is the single-photo flow of stage 3.  Remark 183: a folder (with its
+        subfolders, remark 175) is listed in the background worker while «Загрузка» is shown."""
         if self.settings_open:
             self.close_settings()
         if self.help_open:
             self.close_help()
         paths = [Path(p) for p in paths]
-        is_batch = len(paths) > 1 or any(p.is_dir() for p in paths)
-        scan = P.scan_inputs(paths)
+        folders = any(p.is_dir() for p in paths)
+        is_batch = len(paths) > 1 or folders
         self.import_page.clear_error()
+        if not folders:
+            self._scanned(P.scan_inputs(paths), is_batch, False)
+            return
+        self.reset_batch()
+        self.job = None
+        self.show_page("busy")
+        self.worker.submit("scan", lambda: P.scan_inputs(paths),
+                           lambda scan: self._scanned(scan, is_batch, True), self._scan_failed)
+
+    def _scan_failed(self, exc):
+        log.warning("folder scan failed: %s", exc)
+        self.go_home(keep_error=True)
+        self.import_page.show_error(self.t("import.no_photos"))
+
+    def _scanned(self, scan, is_batch: bool, folders: bool):
         if not scan.photos:
             if scan.too_large:
                 f = scan.too_large[0]
                 self.go_home(keep_error=True)
                 self.import_page.show_error(self.t("import.too_large", file=f.name,
                                                    size=self.fmt_num(P.file_size_mb(f), 0)))
+                return
+            if folders:
+                # remark 175: nothing to open in the folder and its subfolders
+                self.go_home(keep_error=True)
+                self.import_page.show_error(self.t("import.no_photos"))
                 return
             if scan.skipped_other:
                 f = scan.skipped_other[0]
