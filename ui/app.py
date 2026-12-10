@@ -246,9 +246,10 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
             return
         self._track_window(e)
         size = (e.width, e.height)
-        if size != self._last_size:
+        if size != self._last_size:       # remark 197: a move (same size) touches nothing
             self._last_size = size
-            Popup.close_current()
+            if Popup.current is not None and Popup.current.closes_on_resize:
+                Popup.close_current()     # menus, lists; a dialog re-snapshots itself (ContentDialog)
             self.layout()
 
     def layout(self):

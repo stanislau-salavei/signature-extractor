@@ -80,6 +80,9 @@ class Popup:
     current: Optional["Popup"] = None
 
     grab_over_next = False   # stage 5: the next popup keeps the open one in its backdrop (menu over a list)
+    # remark 197: menus, lists and tooltips close when the window SIZE changes (App._on_configure; a move
+    # changes nothing); a modal dialog stays and re-snapshots its backdrop itself (ContentDialog)
+    closes_on_resize = True
 
     def __init__(self, app, on_close: Optional[Callable] = None):
         self.app = app

@@ -94,6 +94,7 @@ class _Body(Box):
 
 class ContentDialog(Popup):
     body_cls = _Body              # remark 124: dialog 32 draws more under the text
+    closes_on_resize = False      # remark 197: survives a resize / maximize, re-rendered once it settles
 
     def __init__(self, app, title: str, body, buttons: Sequence[Tuple[str, str, Optional[Callable]]],
                  width: float = 420, field: Optional[dict] = None, on_close=None,
@@ -128,6 +129,10 @@ class ContentDialog(Popup):
         self.enter_index = next((i for i, b in enumerate(self.buttons_spec) if b[1] in ("primary", "danger")), 0)
         self.cv.bind("<Return>", lambda e: self._activate(self.enter_index))
         self.render()
+        # remark 197: only a change of the window SIZE re-snapshots the backdrop (a move needs nothing: the
+        # backdrop is the client area); one debounced job, so a drag of the title bar is never fought
+        self._win_size = (self.root.winfo_width(), self.root.winfo_height())
+        self._resnap_job = None
         self.root.bind("<Configure>", self._on_resize, add="+")
 
     def _body_h(self):
@@ -202,19 +207,38 @@ class ContentDialog(Popup):
         if not self.field:
             self.cv.focus_set()
 
+    RESNAP_MS = 150         # remark 197: after the last size change
+
     def _on_resize(self, e):
         if self.closed or e.widget is not self.root:
             return
-        # re-snapshot without the dialog after the window settles
-        self.root.after(80, self._resnap)
+        size = (e.width, e.height)
+        if size == self._win_size:
+            return                  # remark 197: a pure move (title-bar drag) — nothing to redo
+        self._win_size = size
+        # re-snapshot without the dialog once the window settles: one job, restarted by every size change
+        if self._resnap_job is not None:
+            self.root.after_cancel(self._resnap_job)
+        self._resnap_job = self.root.after(self.RESNAP_MS, self._resnap)
+
+    RESNAP_PAINT_MS = 60    # remark 197: the window repaints itself without the dialog in this time
 
     def _resnap(self):
+        """Remark 197: hide the dialog and let the normal event loop repaint the window under it — no nested
+        event-loop update (inside Windows' move / size loop it fought the drag) — then grab and re-render."""
+        self._resnap_job = None
         if self.closed:
             return
         for wd in self.widgets:
             wd.place_forget()
         self.cv.place_forget()
-        self.root.update()
+        self._resnap_job = self.root.after(self.RESNAP_PAINT_MS, self._regrab)
+
+    def _regrab(self):
+        self._resnap_job = None
+        if self.closed:
+            return
+        self.root.update_idletasks()
         self.backdrop = grab_window(self.root)
         self.cv.place(x=0, y=0, relwidth=1, relheight=1)
         self.cv.tk.call("raise", self.cv._w)
@@ -258,6 +282,12 @@ class ContentDialog(Popup):
                 self.root.after(1, cb)
 
     def close(self):
+        if getattr(self, "_resnap_job", None) is not None:
+            try:
+                self.root.after_cancel(self._resnap_job)
+            except tk.TclError:
+                log.debug("ContentDialog.close: after_cancel failed", exc_info=True)
+            self._resnap_job = None
         for wd in self.widgets:
             try:
                 wd.destroy()
