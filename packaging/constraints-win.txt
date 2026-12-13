@@ -22,10 +22,10 @@ iniconfig==2.3.1
 pluggy==1.7.0
 pygments==2.21.0
 colorama==0.4.6          # pytest on Windows
-ruff==0.17.6
+ruff==0.17.7
 # build tools (requirements-build.txt)
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.10
+pyinstaller-hooks-contrib==2026.11
 altgraph==0.17.5
 pefile==2024.8.26
 pywin32-ctypes==0.2.3
