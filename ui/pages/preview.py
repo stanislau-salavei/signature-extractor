@@ -443,7 +443,7 @@ class Preview(Box):
 
     # divider, handle, pills, segmented ---------------------------------------
     def _sprite(self, key, factory):
-        k = ("sp",) + key + (Theme.mode, Scale.factor)
+        k = ("sp",) + key + (Theme.mode, Scale.factor, Theme.accent_rev)
         im = self._cache.get(k)
         if im is None:
             im = factory()

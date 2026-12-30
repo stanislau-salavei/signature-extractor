@@ -11,7 +11,7 @@ import os
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +147,61 @@ TOKENS: Dict[str, Tuple[str, str]] = {
 }
 
 
+# --------------------------------------------------------------------------- system accent (remark 200)
+ACCENT_TOKENS = ("accent", "accent_hover", "accent_press", "accent_text", "link", "on_accent",
+                 "accent_stroke_top", "accent_stroke_bottom", "accent_soft_drop", "drop_over")
+DEFAULT_ACCENT: Dict[str, Tuple[str, str]] = {k: TOKENS[k] for k in ACCENT_TOKENS}
+
+
+def luminance(h: str) -> float:
+    """WCAG relative luminance."""
+    def ch(c: int) -> float:
+        v = c / 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb(h)
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def contrast(a: str, b: str) -> float:
+    x, y = sorted((luminance(a), luminance(b)))
+    return (y + 0.05) / (x + 0.05)
+
+
+def _accent_side(base: str, dark: bool) -> Tuple[str, str, str, str]:
+    """(accent, hover, pressed, text on accent) for one theme; hover / pressed as in the default palette."""
+    fg = K if dark else W
+    towards = W if dark else K
+    shade = K if dark else W
+    for step in range(101):
+        c = blend(towards, step / 100, base)
+        hov, pr = blend(shade, 0.10, c), blend(shade, 0.20, c)
+        if all(contrast(x, fg) >= 4.5 for x in (c, hov, pr)):
+            break
+    text = W if contrast(c, W) >= contrast(c, K) else K
+    return c, hov, pr, text
+
+
+def derive_accent(base: str) -> Dict[str, Tuple[str, str]]:
+    """Accent tokens (light, dark) derived from the system accent colour "#RRGGBB"."""
+    base = _hex(rgb(base))
+    light, dark = _accent_side(base, False), _accent_side(base, True)
+
+    def pair(f) -> Tuple[str, str]:
+        return f(light), f(dark)
+    return {
+        "accent": (light[0], dark[0]),
+        "accent_hover": (light[1], dark[1]),
+        "accent_press": (light[2], dark[2]),
+        "accent_text": (blend(K, 0.25, light[0]), dark[0]),
+        "link": (light[0], dark[0]),
+        "on_accent": (light[3], dark[3]),
+        "accent_stroke_top": pair(lambda a: blend(W, 0.15, a[0])),
+        "accent_stroke_bottom": pair(lambda a: blend(K, 0.20, a[0])),
+        "accent_soft_drop": (blend(dark[0], 0.14, "#FFFFFF"), blend(dark[0], 0.14, "#2B2B2B")),
+        "drop_over": (blend(light[0], 0.06, "#FFFFFF"), blend(dark[0], 0.06, "#2B2B2B")),
+    }
+
+
 # remark 113 (audit B4): layout heights shared by the pages (logical px, mockup)
 HEADER_H = 64          # window header (shell.Header)
 ACTION_BAR_H = 64      # bottom bar «Назад / Далее», «Сохранить»
@@ -157,6 +212,21 @@ class Theme:
 
     mode = "light"
     _subs: List[Callable[[], None]] = []
+    system_accent: Optional[str] = None
+    accent_rev = 0                      # part of the cache keys of images drawn in the accent colour
+
+    @classmethod
+    def set_accent(cls, color: Optional[str]) -> bool:
+        """Follow the Windows accent colour; None restores the app's own accent."""
+        if color == cls.system_accent:
+            return False
+        TOKENS.update(derive_accent(color) if color is not None else DEFAULT_ACCENT)
+        cls.system_accent = color
+        cls.accent_rev += 1
+        g = sys.modules.get("ui.gfx")               # cached PhotoImages may be drawn in the old accent colour
+        if g is not None:
+            g.clear_cache()
+        return True
 
     @classmethod
     def dark(cls) -> bool:

@@ -8,6 +8,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform.startswith("win")
@@ -79,6 +80,44 @@ def system_is_dark() -> bool:
     except Exception:
         log.debug("system_is_dark: Exception caught", exc_info=True)   # remark 81
         return False
+
+
+def accent_from_registry(name: str, value: object, kind: object, dword: int) -> Optional[str]:
+    """DWM AccentColor is 0xAABBGGRR; ColorizationColor is 0xAARRGGBB.  The alpha byte is ignored."""
+    if kind != dword or not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not -0x80000000 <= value <= 0xFFFFFFFF:
+        return None
+    value &= 0xFFFFFFFF
+    b0, g, b2 = value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF
+    if name == "AccentColor":
+        r, b = b0, b2
+    elif name == "ColorizationColor":
+        r, b = b2, b0
+    else:
+        return None
+    return "#%02X%02X%02X" % (r, g, b)
+
+
+def system_accent() -> Optional[str]:
+    """Remark 200: the accent colour chosen in Windows Settings; None elsewhere or when it cannot be read."""
+    if not IS_WIN:
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM") as k:
+            for name in ("AccentColor", "ColorizationColor"):
+                try:
+                    value, kind = winreg.QueryValueEx(k, name)
+                except FileNotFoundError:
+                    log.debug("system_accent: %s not found", name, exc_info=True)
+                    continue
+                color = accent_from_registry(name, value, kind, winreg.REG_DWORD)
+                if color is not None:
+                    return color
+    except Exception:
+        log.debug("system_accent: Exception caught", exc_info=True)
+    return None
 
 
 # ------------------------------------------------------------------ stage 5: system info

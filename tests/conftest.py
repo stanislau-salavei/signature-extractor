@@ -14,6 +14,9 @@ import pytest  # noqa: E402
 
 from tests.ui_helpers import fresh_app, pump  # noqa: E402
 
+from ui import platform_win as _platform_win  # noqa: E402
+REAL_SYSTEM_ACCENT = _platform_win.system_accent  # noqa: E402
+
 
 # Shared UI fixtures (remark 137): one new App per test module, Russian, light theme, its own settings file.
 @pytest.fixture(scope="module")
@@ -62,3 +65,18 @@ def settings_mod(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     import core.settings as mod
     return importlib.reload(mod)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _default_accent():
+    """Remark 200: tests use the app's default accent on every system (the Windows runner has its own);
+    tests/test_r200_system_accent.py sets its own colours."""
+    from ui import platform_win
+    from ui.theme import Theme
+    original = platform_win.system_accent
+    platform_win.system_accent = lambda: None
+    Theme.set_accent(None)
+    try:
+        yield
+    finally:
+        platform_win.system_accent = original

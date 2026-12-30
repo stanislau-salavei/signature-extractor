@@ -187,7 +187,12 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
 
     def _apply_theme(self, initial=False):
         changed = Theme.set_mode(self._resolved_mode())
-        if changed or initial:              # remark 118 (audit C7): not on every 1.5 s poll of the system theme
+        accent_changed = False
+        mode_changed = changed
+        if initial or changed or Popup.current is None:     # remark 200: an open dialog keeps its input until closed
+            accent_changed = Theme.set_accent(platform_win.system_accent())
+        changed = changed or accent_changed
+        if mode_changed or initial:              # remark 118 (audit C7): not on every 1.5 s poll of the system theme
             ctk.set_appearance_mode(Theme.mode)
             self.root.configure(fg_color=Theme.c("bg"))
         if initial:
@@ -218,6 +223,8 @@ class App(WindowStateMixin, BatchFlowMixin, EditFlowMixin, KeysMixin, OpenFlowMi
         try:
             if self.settings.get("theme") == "system":
                 self._apply_theme()
+            elif platform_win.IS_WIN and platform_win.system_accent() != Theme.system_accent:
+                self._apply_theme()                         # remark 200: accent changed in Windows Settings
         finally:
             self.root.after(1500, self._poll_system_theme)
 
