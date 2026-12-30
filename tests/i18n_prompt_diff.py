@@ -22,19 +22,23 @@ PRIVATE = Path(os.environ.get("SE_PRIVATE_DIR", "/workspace/private_test_data"))
 # 88 (no graphics card / DirectX 12 in the issue form), 89 (the reason inside the yellow card), 123 (rotation)
 CHANGED = {
     "import.tip_background": "78", "process.meta.frame_large": "78, 85", "batch.reason_not_found": "78",
-    "help.process.frame4": "78", "help.start.settings_text": "78", "help.prep.paper_text": "78",
-    "help.batch.all_text": "78, 123", "help.batch.attention_text": "77, 89", "dialog.reset.body": "85",
+    "help.process.frame4": "78", "help.prep.paper_text": "78",
+    "help.batch.all_text": "78, 123", "dialog.reset.body": "85",
     "dialog.apply_all.body": "85", "issue.body": "88", "help.start.how2": "123", "help.process.frame3": "123",
     "help.formats.size_15x5": "154",          # the default «Поле рамки» is 0,1 mm
     # (164) help after remarks 154–164: ▲/▼ and ↑/↓ steps, the default margin and thicknesses, no format chosen,
     # screen-3 choices kept until the app is closed
     "help.formats.png_margin": "164", "help.formats.dxf_text": "164", "help.formats.svg_thickness": "164",
     "help.formats.size_custom": "164", "help.formats.size_templates": "164", "help.formats.color": "164",
-    "help.formats.toggles": "164", "help.formats.lead": "164",
+    "help.formats.lead": "164",
     # (165) «в миллиметрах» → «в мм» in the grey lines under the number fields
     "settings.margin.desc": "165", "settings.dxf_line.desc": "165", "export.dxf.line.desc": "165",
     "export.svg.line.desc": "165",
     "help.batch.lead": "175",                 # photos in subfolders are included
+    # (199) help after remarks 174–198: «Следующий файл» / «Всё в порядке», «Показать журнал» in «О программе»,
+    # licences, the other-window update, folder errors, the PNG pixel limit, a partly failed save
+    "help.batch.attention_text": "77, 89, 199", "help.start.settings_text": "78, 199", "help.prep.add_text": "199",
+    "help.formats.png_limit": "199", "help.formats.toggles": "164, 199",
 }
 # rows added (123): the rotate buttons on screen 2 and their help card; (124): release notes in dialog 32;
 # (127–131): see below

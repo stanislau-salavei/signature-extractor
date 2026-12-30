@@ -158,10 +158,10 @@ def test_approved_help_texts():
         "Толщина: «Как в оригинале» сохраняет штрихи такими, как на снимке, а «Заданная толщина» рисует линию "
         "по середине штриха выбранной толщины (по умолчанию 0,18 мм).")
     # remark 49 (item 6) replaced the toggles text
-    assert r["help.formats.toggles"][2] == ("Каждый формат включается переключателем в своей карточке. В карточке PNG "
+    assert r["help.formats.toggles"][2].startswith("Каждый формат включается переключателем в своей карточке. В карточке PNG "
                                             "выбирается разрешение, в карточке SVG — режим толщины, в карточке DXF — "
                                             "толщина линии. Если выключить все форматы, сохранять нечего: в "
-                                            "предпросмотре появится подсказка, а кнопка «Сохранить» станет неактивной.")   # + 164
+                                            "предпросмотре появится подсказка, а кнопка «Сохранить» станет неактивной.")   # + 164, 199
     assert "PNG card" not in r["export.png.margin"][4].split("moved there from the PNG card")[0]
     for k in ("export.svg.mode", "export.svg.mode.original", "export.svg.mode.stroke", "export.svg.line",
               "export.svg.line.desc"):
@@ -350,9 +350,10 @@ def test_r151_help_log_card_names_the_button_and_the_file():
     r = rows_r8()
     assert r["help.start.log"][2:4] == ["Журнал ошибок", "Error log"]
     ru, en = r["help.start.log_text"][2:4]
-    assert "«Показать журнал»" in ru and "signature_extractor_….log" in ru and "«Сообщить о проблеме»" in ru
+    assert "«Показать журнал»" in ru and "signature_extractor_<дата>_<время>_<номер процесса>.log" in ru   # 177, 199
+    assert "«Сообщить о проблеме»" in ru
     assert "у каждого окна программы свой файл" in ru and "each app window has its own file" in en     # remark 177
-    assert "Show log" in en and "signature_extractor_….log" in en and "Report an issue" in en
+    assert "Show log" in en and "signature_extractor_<date>_<time>_<process number>.log" in en and "Report an issue" in en
     assert r["common.show_log"][2:4] == ["Показать журнал", "Show log"]
 
 
@@ -385,8 +386,8 @@ def test_r60_61_69_70_71_help_texts():
     assert "The + button adds a custom color. To delete a custom color, select it and click Delete color below the swatches, or right-click its swatch." in r["help.formats.color"][3]
     a = r["help.batch.attention_text"]
     assert "жёлтая панель (при одном фото — под изображением), а в ней — причина для выбранного фото" in a[2]   # 77, 89
-    assert a[2].endswith("Если подпись не найдена, экспорт будет недоступен, пока вы не поправите или не уберёте это фото. Если есть сомнения, экспорт доступен, но фото стоит проверить.")
-    assert a[3].endswith("If no signature is found, export is unavailable until you fix or remove that photo. If there are doubts, export is available, but check the photo.")
+    assert ("Если подпись не найдена, экспорт будет недоступен, пока вы не поправите или не уберёте это фото. Если есть сомнения, экспорт доступен, но фото стоит проверить.") in a[2]   # + 199
+    assert ("If no signature is found, export is unavailable until you fix or remove that photo. If there are doubts, export is available, but check the photo.") in a[3]
     assert r["help.batch.attention_reasons"][2].startswith("Возможные причины: подпись бледная")
     assert "«Цвет чернил похож на печать — проверьте подпись»" in r["help.process.ink_auto"][2]
     assert r["help.process.ink_exclude"][2].startswith("«Исключить цвет» (только в режиме «Вручную»)")
@@ -465,3 +466,31 @@ def test_r164_help_after_154_164():
     assert "в предпросмотре появится подсказка" in ru["toggles"] and "Save is unavailable" in en["toggles"]
     assert "поле рамки" in ru["lead"] and "до закрытия программы" in ru["lead"]
     assert "frame margin" in en["lead"] and "until you close the app" in en["lead"]
+
+
+def test_r199_help_after_remarks_174_198():
+    """Remark 199: the help names the new buttons and states of 174–198 (RU and EN)."""
+    r = rows_r8()
+    a_ru, a_en = r["help.batch.attention_text"][2:4]
+    assert "«Показать»" not in a_ru and "Select Show " not in a_en                               # 198: renamed
+    assert "Нажмите «Следующий файл», чтобы перейти к следующему такому файлу." in a_ru
+    assert "Select Next file to go to the next one." in a_en
+    assert "нажмите «Всё в порядке»: пометка снимется только с этого фото" in a_ru and "программа проверит фото заново" in a_ru
+    assert "select Looks good: the mark is removed from this photo only" in a_en and "checks the photo again" in a_en
+    log_ru, log_en = r["help.start.log_text"][2:4]
+    assert "«Показать журнал» в ⋯ › «О программе»" in log_ru and "Show log in ⋯ › About" in log_en    # 196
+    assert "%APPDATA%\\Signature Extractor" in log_ru and "%APPDATA%\\Signature Extractor" in log_en  # 177
+    set_ru, set_en = r["help.start.settings_text"][2:4]
+    assert "«Закройте другие окна программы»" in set_ru and "«Повторить»" in set_ru                 # 176
+    assert "close the other app windows" in set_en and "Try again" in set_en
+    assert "«Лицензии сторонних компонентов»" in set_ru and "Third-party licenses" in set_en         # 178
+    add_ru, add_en = r["help.prep.add_text"][2:4]
+    assert "фото из вложенных папок тоже добавляются" in add_ru and "photos in subfolders are included too" in add_en
+    for k in ("import.no_photos", "import.folder_failed", "import.folder_denied"):                  # 175, 193
+        assert f"«{r[k][2]}»" in add_ru and r[k][3] in add_en, k
+    png_ru, png_en = r["help.formats.png_limit"][2:4]
+    assert png_ru.startswith("Ограничение: при сильном увеличении PNG теряет чёткость.")            # 174
+    assert "не больше 150 Мп" in png_ru and "300 DPI" in png_ru and "up to 150 MP" in png_en
+    tg_ru, tg_en = r["help.formats.toggles"][2:4]
+    assert "какие файлы уже сохранены, а какие нет" in tg_ru and "saved and those that weren't" in tg_en   # 191
+    assert "контрастному цвету, выбранному в параметрах Windows" in set_ru and "accent color chosen in Windows Settings" in set_en   # 200
