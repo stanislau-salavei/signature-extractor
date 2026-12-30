@@ -13,6 +13,7 @@ from ui.dialogs import content as C
 from ui.dialogs.about import AboutDialog
 from ui.dialogs.content import ContentDialog
 from ui.widgets.overlay import MenuItem, MenuPopup, Popup
+from ui.window_state import MIN_H, MIN_W
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -103,14 +104,18 @@ def test_r197_close_during_the_debounce_cancels_the_job(app):
 
 def test_r197_menu_closes_on_resize_not_on_move(app):
     _close_all()
-    app.root.geometry("1280x720+0+0")
+    # sizes inside a 1024 × 768 screen (the CI runner): Tk on Windows clamps a larger window to the screen,
+    # so 1280 → 1200 would be no size change there at all
+    w = MIN_W
+    app.root.geometry(f"{w}x700+0+0")
     pump(app, 100)
+    assert (app.root.winfo_width(), app.root.winfo_height()) == (w, 700)
     menu = MenuPopup(app, [MenuItem("Пункт", lambda: None)], 400, 100)
     pump(app, 50)
-    app.root.geometry("1280x720+40+30")
+    app.root.geometry(f"{w}x700+40+30")
     pump(app, 100)
     assert not menu.closed and Popup.current is menu
-    app.root.geometry("1200x700+40+30")
+    app.root.geometry(f"{w}x{MIN_H + 4}+40+30")
     assert pump(app, until=lambda: menu.closed, timeout=3)
 
 
@@ -119,6 +124,6 @@ def test_r197_no_nested_update_and_only_the_known_configure_bindings():
     assert "root.update()" not in src
     binds = []
     for p in (ROOT / "ui").rglob("*.py"):
-        for m in re.finditer(r'bind(?:_all)?\("<Configure>"', p.read_text(encoding="utf-8")):
+        for _m in re.finditer(r'bind(?:_all)?\("<Configure>"', p.read_text(encoding="utf-8")):
             binds.append(p.relative_to(ROOT).as_posix())
     assert sorted(binds) == ["ui/app.py", "ui/dialogs/content.py"]
