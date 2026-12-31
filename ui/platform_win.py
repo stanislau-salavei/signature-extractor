@@ -8,7 +8,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 log = logging.getLogger(__name__)
 IS_WIN = sys.platform.startswith("win")
@@ -99,7 +99,31 @@ def accent_from_registry(name: str, value: object, kind: object, dword: int) -> 
     return "#%02X%02X%02X" % (r, g, b)
 
 
-def system_accent() -> Optional[str]:
+def palette_from_registry(value: object, kind: object, binary: int) -> Optional[Tuple[str, ...]]:
+    """AccentPalette: 8 × RGBA — Light3, Light2, Light1, Base, Dark1, Dark2, Dark3, unused."""
+    if kind != binary or not isinstance(value, (bytes, bytearray)) or len(value) != 32:
+        return None
+    return tuple("#%02X%02X%02X" % tuple(value[i:i + 3]) for i in range(0, 28, 4))
+
+
+def system_accent():
+    """Remarks 200 / 201: Windows' accent palette, else the DWM accent colour, else None (also outside Windows)."""
+    if not IS_WIN:
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent") as k:
+            value, kind = winreg.QueryValueEx(k, "AccentPalette")
+        palette = palette_from_registry(value, kind, winreg.REG_BINARY)
+        if palette is not None:
+            return palette
+    except Exception:
+        log.debug("system_accent: AccentPalette unavailable", exc_info=True)
+    return _dwm_accent()
+
+
+def _dwm_accent() -> Optional[str]:
     """Remark 200: the accent colour chosen in Windows Settings; None elsewhere or when it cannot be read."""
     if not IS_WIN:
         return None

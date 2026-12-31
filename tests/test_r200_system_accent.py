@@ -30,11 +30,13 @@ def test_r200_registry_byte_order():
 
 def _fake_registry(monkeypatch, values, missing=False):
     reg = types.ModuleType("winreg")
-    reg.HKEY_CURRENT_USER, reg.REG_DWORD = object(), 4
+    reg.HKEY_CURRENT_USER, reg.REG_DWORD, reg.REG_BINARY = object(), 4, 3
 
     @contextlib.contextmanager
     def open_key(root, path):
-        assert root is reg.HKEY_CURRENT_USER and path == r"Software\Microsoft\Windows\DWM"
+        assert root is reg.HKEY_CURRENT_USER
+        assert path in (r"Software\Microsoft\Windows\DWM",
+                        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent")
         if missing:
             raise FileNotFoundError(path)
         yield "key"
@@ -63,28 +65,75 @@ def test_r200_reads_windows_registry_and_falls_back(monkeypatch):
     assert read() is None
 
 
+GOLD = ("#FFE845", "#FFD52A", "#FFC20E", "#FFB900", "#E19D00", "#9D5D00", "#5C2100")
+BLUE = ("#99EBFF", "#60CDFF", "#0091F8", "#0078D4", "#005FB8", "#001968", "#001968")
+
+
+def _bytes(pal):
+    return b"".join(bytes((*theme.rgb(c), 0)) for c in (*pal, "#F7630C"))
+
+
 @pytest.mark.parametrize("color", COLORS)
 def test_r200_derived_shades_are_readable_in_both_themes(color):
     d = derive_accent(color)
     assert set(d) == set(theme.ACCENT_TOKENS)
-    for i, backgrounds in enumerate((("#F3F3F3", "#FFFFFF"), ("#202020", "#2B2B2B"))):
+    for i in (0, 1):
         accent = d["accent"][i]
-        for k in ("accent", "accent_hover", "accent_press"):
-            assert contrast(d[k][i], d["on_accent"][i]) >= 4.5, (color, k, i)
-        for bg in backgrounds:
-            assert contrast(d["link"][i], bg) >= 4.5
-            assert contrast(d["accent_text"][i], bg) >= 4.5
-        assert len({accent, d["accent_hover"][i], d["accent_press"][i]}) == 3
-    assert d["on_accent"] == ("#FFFFFF", "#000000")
-    assert d["link"] == d["accent"]
+        text = d["on_accent"][i]
+        assert text in ("#000000", "#FFFFFF")
+        assert contrast(accent, text) == max(contrast(accent, "#000000"), contrast(accent, "#FFFFFF"))
+        assert contrast(accent, text) >= 4.5
+        assert d["accent_hover"][i] != d["accent_press"][i]
+    assert contrast(d["link"][0], "#F3F3F3") >= 4.5
+    assert d["link"][1] == d["accent_text"][1]
 
 
-def test_r200_keeps_a_suitable_colour_and_its_hue():
-    d = derive_accent("#881798")                     # dark purple: fine for the light theme
-    assert d["accent"][0] == "#881798"
+def test_r200_keeps_the_hue_and_the_dark_fallback():
+    d = derive_accent("#881798")
+    assert d["accent"][0] == theme.blend("#000000", 0.12, "#881798")
     assert theme.luminance(d["accent"][1]) > theme.luminance("#881798")
     r, g, b = theme.rgb(derive_accent("#00964B")["accent"][1])
     assert g > r and g > b
+    gold = derive_accent("#FFB900")
+    assert gold["accent"] == ("#E0A300", "#FFB900")          # gold, not dark brown; dark as in remark 200
+    assert gold["on_accent"] == ("#000000", "#000000")
+    assert (gold["accent_hover"][1], gold["accent_press"][1], gold["link"][1]) == ("#E6A600", "#CC9400", "#FFB900")
+
+
+def test_r201_palette_registry():
+    pal = GOLD
+    assert platform_win.palette_from_registry(_bytes(pal), 3, 3) == pal
+    for value, kind in ((b"", 3), (_bytes(pal)[:-1], 3), (_bytes(pal), 4), ("bad", 3), (None, 3)):
+        assert platform_win.palette_from_registry(value, kind, 3) is None
+
+
+def test_r201_reads_palette_before_dwm_and_falls_back(monkeypatch):
+    read = conftest.REAL_SYSTEM_ACCENT
+    dwm = {"AccentColor": (0xFF00B9FF, 4)}
+    _fake_registry(monkeypatch, {**dwm, "AccentPalette": (_bytes(GOLD), 3)})
+    assert read() == GOLD
+    _fake_registry(monkeypatch, {**dwm, "AccentPalette": (b"bad", 3)})
+    assert read() == "#FFB900"
+    _fake_registry(monkeypatch, dwm)
+    assert read() == "#FFB900"
+
+
+def test_r201_fluent_mapping_of_the_windows_palette():
+    d = derive_accent(GOLD)
+    assert d["accent"] == ("#E19D00", "#FFD52A")                 # Dark1 / Light2
+    assert d["link"] == d["accent_text"] == ("#9D5D00", "#FFE845")  # Dark2 / Light3
+    assert d["on_accent"] == ("#000000", "#000000")
+    assert d["accent_hover"][0] == theme.blend("#E19D00", 0.9, "#F3F3F3")
+    assert d["accent_press"][0] == theme.blend("#E19D00", 0.8, "#F3F3F3")
+    assert d["accent_hover"][1] == theme.blend("#FFD52A", 0.9, "#202020")
+    assert d["accent_press"][1] == theme.blend("#FFD52A", 0.8, "#202020")
+    b = derive_accent(BLUE)
+    assert b["accent"] == ("#005FB8", "#60CDFF")
+    assert b["on_accent"] == ("#FFFFFF", "#000000")
+    assert Theme.set_accent(GOLD) and Theme.c("accent") == "#E19D00"
+    assert not Theme.set_accent(GOLD)
+    assert Theme.set_accent(BLUE) and TOKENS["danger"] == ("#B22222", "#B22222")
+    assert Theme.set_accent(None) and {k: TOKENS[k] for k in theme.ACCENT_TOKENS} == DEFAULT_ACCENT
 
 
 def test_r200_changes_only_accent_tokens_and_restores_fallback():

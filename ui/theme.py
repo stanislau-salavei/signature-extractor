@@ -11,7 +11,7 @@ import os
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 log = logging.getLogger(__name__)
 
@@ -167,8 +167,15 @@ def contrast(a: str, b: str) -> float:
     return (y + 0.05) / (x + 0.05)
 
 
+Accent = Union[str, Tuple[str, ...]]
+
+
+def _contrast_text(c: str) -> str:
+    return W if contrast(c, W) > contrast(c, K) else K
+
+
 def _accent_side(base: str, dark: bool) -> Tuple[str, str, str, str]:
-    """(accent, hover, pressed, text on accent) for one theme; hover / pressed as in the default palette."""
+    """Dark theme (remark 200, unchanged); also used for the dark shades of a lone AccentColor."""
     fg = K if dark else W
     towards = W if dark else K
     shade = K if dark else W
@@ -181,19 +188,41 @@ def _accent_side(base: str, dark: bool) -> Tuple[str, str, str, str]:
     return c, hov, pr, text
 
 
-def derive_accent(base: str) -> Dict[str, Tuple[str, str]]:
-    """Accent tokens (light, dark) derived from the system accent colour "#RRGGBB"."""
+def fallback_palette(base: str) -> Tuple[str, ...]:
+    """Shades (Light3, Light2, Light1, Base, Dark1, Dark2, Dark3) when Windows has no AccentPalette."""
     base = _hex(rgb(base))
-    light, dark = _accent_side(base, False), _accent_side(base, True)
+    light2 = _accent_side(base, True)[0]
+    dark2 = blend(K, 0.40, base)
+    step = 40
+    while contrast(dark2, TOKENS["bg"][0]) < 4.5 and step < 100:     # only the link text, never the fill
+        step += 1
+        dark2 = blend(K, step / 100, base)
+    return (light2, light2, blend(W, 0.15, base), base, blend(K, 0.12, base), dark2, blend(K, 0.60, base))
+
+
+def derive_accent(base: Accent) -> Dict[str, Tuple[str, str]]:
+    """Accent tokens (light, dark) from Windows' palette (7 or 8 colours) or, without it, from one "#RRGGBB"."""
+    pal: Sequence[str] = fallback_palette(base) if isinstance(base, str) else base
+    pal = tuple(_hex(rgb(c)) for c in pal)
+    light3, light2, dark1, dark2 = pal[0], pal[1], pal[4], pal[5]
+
+    def side(c: str, bg: str) -> Tuple[str, str, str, str]:
+        return c, blend(c, 0.90, bg), blend(c, 0.80, bg), _contrast_text(c)
+
+    light = side(dark1, TOKENS["bg"][0])
+    dark = side(light2, TOKENS["bg"][1])
+    if isinstance(base, str):                       # remark 201: the dark fallback stays as in remark 200
+        dark = _accent_side(_hex(rgb(base)), True)
 
     def pair(f) -> Tuple[str, str]:
         return f(light), f(dark)
+    links = (dark2, light3)
     return {
         "accent": (light[0], dark[0]),
         "accent_hover": (light[1], dark[1]),
         "accent_press": (light[2], dark[2]),
-        "accent_text": (blend(K, 0.25, light[0]), dark[0]),
-        "link": (light[0], dark[0]),
+        "accent_text": links,
+        "link": links,
         "on_accent": (light[3], dark[3]),
         "accent_stroke_top": pair(lambda a: blend(W, 0.15, a[0])),
         "accent_stroke_bottom": pair(lambda a: blend(K, 0.20, a[0])),
@@ -212,11 +241,11 @@ class Theme:
 
     mode = "light"
     _subs: List[Callable[[], None]] = []
-    system_accent: Optional[str] = None
+    system_accent: Optional[Accent] = None
     accent_rev = 0                      # part of the cache keys of images drawn in the accent colour
 
     @classmethod
-    def set_accent(cls, color: Optional[str]) -> bool:
+    def set_accent(cls, color: Optional[Accent]) -> bool:
         """Follow the Windows accent colour; None restores the app's own accent."""
         if color == cls.system_accent:
             return False
