@@ -46,10 +46,36 @@ def _colorref(hex_color: str) -> int:
     return r | (g << 8) | (b << 16)
 
 
+def _dimmed(color: str, dark: bool) -> str:
+    alpha = int(255 * (0.5 if dark else 0.3)) / 255       # the same smoke as ContentDialog.render
+    return "#" + "".join("%02X" % int(round(int(color[i:i + 2], 16) * (1 - alpha))) for i in (1, 3, 5))
+
+
+def caption_dimming_supported() -> bool:
+    """DWMWA_CAPTION_COLOR / DWMWA_TEXT_COLOR exist on Windows 11 (build 22000) and later."""
+    if not IS_WIN:
+        return False
+    try:
+        return sys.getwindowsversion().build >= 22000
+    except Exception:
+        log.debug("caption_dimming_supported: Exception caught", exc_info=True)
+        return False
+
+
+def sync_caption_dimming(root, dim: bool, bg: str, text: str, dark: bool) -> None:
+    """Remark 202: dim the title bar while a modal dialog is open; restore it afterwards."""
+    if dim == getattr(root, "_caption_dimmed", False) or not caption_dimming_supported():
+        return
+    root._caption_dimmed = dim
+    set_caption_colors(root, bg, text, dark)
+
+
 def set_caption_colors(root, bg: str, text: str, dark: bool) -> None:
     """Title bar in the interface background like Windows Terminal (DWM 35/36/20)."""
     if not IS_WIN:
         return
+    if getattr(root, "_caption_dimmed", False):
+        bg, text = _dimmed(bg, dark), _dimmed(text, dark)
     try:
         import ctypes
         from ctypes import wintypes

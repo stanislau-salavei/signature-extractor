@@ -15,7 +15,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageGrab, ImageTk
 
-from ui import gfx
+from ui import gfx, platform_win
 from ui.theme import F, S, Scale, Theme, elide, text_width
 from ui.widgets.base import Tooltip
 from ui.widgets.scroll import REPEAT_FIRST_MS, REPEAT_MS, ZONE_W, Widening, bar_geometry, bar_zone, draw_bar
@@ -83,6 +83,7 @@ class Popup:
     # remark 197: menus, lists and tooltips close when the window SIZE changes (App._on_configure; a move
     # changes nothing); a modal dialog stays and re-snapshots its backdrop itself (ContentDialog)
     closes_on_resize = True
+    dims_title = False       # remark 202: modal dialogs also dim the title bar
 
     def __init__(self, app, on_close: Optional[Callable] = None):
         self.app = app
@@ -115,6 +116,11 @@ class Popup:
         self.cv.bind("<Return>", lambda e: self.key(0))
         self.cv.focus_set()
 
+    def _sync_title(self) -> None:
+        cur = Popup.current
+        dim = bool(cur is not None and not cur.closed and cur.dims_title and cur.root is self.root)
+        platform_win.sync_caption_dimming(self.root, dim, Theme.c("bg"), Theme.c("text"), Theme.dark())
+
     # geometry of the panel (logical)
     px = py = pw = ph = 0.0
 
@@ -129,6 +135,8 @@ class Popup:
         self.closed = True
         if Popup.current is self:
             Popup.current = None
+        if self.dims_title:
+            self._sync_title()
         try:
             self.cv.destroy()
         except tk.TclError:

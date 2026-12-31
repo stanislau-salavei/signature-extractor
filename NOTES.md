@@ -522,3 +522,4 @@ Tests: `tests/test_stage6.py` — licence note and link, page texts, image sizes
 
 ## Remarks 201–203 (2026-12-31)
 - **201 — Windows accent palette.** Reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent\AccentPalette` (8 × RGBA). Light fill = Dark1, dark fill = Light2; hover / pressed = 90 % / 80 % over the background; text black or white by contrast, the fill is never darkened for it; links and accent text = Dark2 / Light3. Without the palette: shades from DWM `AccentColor` (dark fallback unchanged since 200); without either: the default blue.
+- **202 — dimmed title bar.** Windows 11: every `ContentDialog` (About, colour, sizes, help, update and plain dialogs) sets the DWM caption and caption text colours with the same black overlay as the client area; closing restores the current theme colours. Menus, lists and tooltips don't dim. Windows 10 and other systems: unchanged. Tests: tests/test_r202_title_dimmed.py.

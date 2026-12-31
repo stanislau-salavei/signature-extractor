@@ -94,6 +94,7 @@ class _Body(Box):
 
 class ContentDialog(Popup):
     body_cls = _Body              # remark 124: dialog 32 draws more under the text
+    dims_title = True             # remark 202
     closes_on_resize = False      # remark 197: survives a resize / maximize, re-rendered once it settles
 
     def __init__(self, app, title: str, body, buttons: Sequence[Tuple[str, str, Optional[Callable]]],
@@ -134,6 +135,7 @@ class ContentDialog(Popup):
         self._win_size = (self.root.winfo_width(), self.root.winfo_height())
         self._resnap_job = None
         self.root.bind("<Configure>", self._on_resize, add="+")
+        self._sync_title()
 
     def _body_h(self):
         h = 24 + 25 + self.title_extra + (16 + len(self.lines) * 20.3 if self.lines else 0)
