@@ -3,6 +3,7 @@ body padding 24 24 20 (title 20/600 lh 25, gap 16, text 14 lh 20.3), footer 81 w
 from __future__ import annotations
 
 import logging
+import time
 import tkinter as tk
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -148,6 +149,10 @@ class ContentDialog(Popup):
         return h + 20
 
     def render(self):
+        old_text = None
+        tb = getattr(self, "textbox", None)
+        if self.field and tb is not None and tb in self.widgets:
+            old_text = tb.get()
         W, H = self.app.width(), self.app.height()
         w = self.width
         body_h = self._body_h()
@@ -181,7 +186,8 @@ class ContentDialog(Popup):
         body.lift()
         self.widgets.append(body)
         if self.field:
-            tb = TextBox(self.root, self.app, self.field.get("value", ""), width=w - 50, bg="dialog",
+            value = self.field.get("value", "") if old_text is None else old_text
+            tb = TextBox(self.root, self.app, value, width=w - 50, bg="dialog",
                          apply_button=False, on_apply=lambda t: self._activate(0) or True)
             fy = y + 1 + 24 + 25 + self.title_extra + (16 + len(self.lines) * 20.3 if self.lines else 0) + 16 + 16 + 8
             tb.geom(x + 25, fy, w - 50, 32)
@@ -209,7 +215,9 @@ class ContentDialog(Popup):
         if not self.field:
             self.cv.focus_set()
 
-    RESNAP_MS = 150         # remark 197: after the last size change
+    RESNAP_MS = 150         # remark 203: final snapshot after the last size change
+    LIVE_MS = 30            # remark 203: first frame starts soon; later size changes don't postpone it
+    RESNAP_PAINT_MS = 40    # remark 197: the window repaints itself without the dialog in this time
 
     def _on_resize(self, e):
         if self.closed or e.widget is not self.root:
@@ -218,12 +226,21 @@ class ContentDialog(Popup):
         if size == self._win_size:
             return                  # remark 197: a pure move (title-bar drag) — nothing to redo
         self._win_size = size
-        # re-snapshot without the dialog once the window settles: one job, restarted by every size change
-        if self._resnap_job is not None:
+        self._last_resize = time.monotonic()
+        self._resize_dirty = True
+        if self._resnap_job is None:
+            self._resize_frames = 0
+            self._resnap_job = self.root.after(self.LIVE_MS, self._resnap)
+        elif self._settling:
+            # the previous frame is already on screen: start the next live frame now
             self.root.after_cancel(self._resnap_job)
-        self._resnap_job = self.root.after(self.RESNAP_MS, self._resnap)
+            self._settling = False
+            self._resnap_job = self.root.after(self.LIVE_MS, self._resnap)
+        # otherwise a capture is already running: it checks _resize_dirty when it ends
 
-    RESNAP_PAINT_MS = 60    # remark 197: the window repaints itself without the dialog in this time
+    _settling = False
+    _resize_dirty = False
+    _resize_frames = 0
 
     def _resnap(self):
         """Remark 197: hide the dialog and let the normal event loop repaint the window under it — no nested
@@ -233,6 +250,10 @@ class ContentDialog(Popup):
             return
         for wd in self.widgets:
             wd.place_forget()
+        area = getattr(self, "area", None)          # help dialog: its scrolling area is not in self.widgets
+        if area is not None:
+            area.place_forget()
+            area.bar.place_forget()
         self.cv.place_forget()
         self._resnap_job = self.root.after(self.RESNAP_PAINT_MS, self._regrab)
 
@@ -240,11 +261,35 @@ class ContentDialog(Popup):
         self._resnap_job = None
         if self.closed:
             return
+        self._resize_dirty = False
         self.root.update_idletasks()
         self.backdrop = grab_window(self.root)
         self.cv.place(x=0, y=0, relwidth=1, relheight=1)
         self.cv.tk.call("raise", self.cv._w)
         self.render()
+        self._resize_frames += 1
+        if self.backdrop.size != (self.root.winfo_width(), self.root.winfo_height()):
+            self._resize_dirty = True
+        if self._resize_dirty:
+            self._resnap_job = self.root.after(self.LIVE_MS, self._resnap)
+        else:
+            self._settling = True
+            self._resnap_job = self.root.after(self.RESNAP_MS, self._settle)
+
+    def _settle(self):
+        """Remark 203: the resize has ended.  Several live frames → one last snapshot of the settled layout."""
+        self._resnap_job = None
+        self._settling = False
+        if self.closed:
+            return
+        idle = (time.monotonic() - self._last_resize) * 1000
+        if idle < self.RESNAP_MS - 5:
+            self._settling = True
+            self._resnap_job = self.root.after(max(1, int(self.RESNAP_MS - idle)), self._settle)
+            return
+        if self._resize_frames > 1:
+            self._resize_frames = -1                 # the next frame becomes 0 → ends without another final one
+            self._resnap()
 
     def focus_widgets(self) -> list:
         """Remark 168: what Tab goes over — the dialog's widgets (fields, check box, links, buttons)."""
@@ -284,6 +329,7 @@ class ContentDialog(Popup):
                 self.root.after(1, cb)
 
     def close(self):
+        self._settling = False
         if getattr(self, "_resnap_job", None) is not None:
             try:
                 self.root.after_cancel(self._resnap_job)
